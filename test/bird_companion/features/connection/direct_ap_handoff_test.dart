@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:aves/bird_companion/app/theme/bird_ui.dart';
 import 'package:aves/bird_companion/core/network/api_exception.dart';
 import 'package:aves/bird_companion/core/storage/diagnostic_storage.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_error.dart';
@@ -312,6 +313,35 @@ void main() {
     completion.complete();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(cubit.close);
+  });
+
+  testWidgets('失败态的备用按钮之间有间隙，且只有一个主色按钮', (tester) async {
+    final cubit = DirectApHandoffCubit(
+      store: MemoryHandoffStorage(),
+      prepareManualNetwork: (_, _) async {},
+      verify: (_, _) async => throw const ProvisioningCredentialSaveException(),
+    );
+    addTearDown(cubit.close);
+    await tester.runAsync(() => cubit.begin(pending));
+    await tester.runAsync(() => until(() => cubit.state.phase == DirectApHandoffPhase.failure));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DirectApHandoffPanel(cubit: cubit, onBack: () {}),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final buttons = find.byType(BirdButton);
+    expect(buttons, findsNWidgets(4));
+    final rects = [for (var i = 0; i < 4; i++) tester.getRect(buttons.at(i))];
+    for (var i = 1; i < rects.length; i++) {
+      // 现场反馈：三个实心绿块贴在一起，被看成一整块。
+      expect(rects[i].top - rects[i - 1].bottom, greaterThanOrEqualTo(10), reason: '备用按钮之间要留缝');
+    }
+    expect(find.byType(FilledButton), findsOneWidget, reason: '只留一个主色动作');
+    expect(find.byType(OutlinedButton), findsNWidgets(3));
   });
 
   test('failed system join never verifies HTTP or retries on foreground/network signals', () async {
