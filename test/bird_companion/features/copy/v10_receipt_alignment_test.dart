@@ -85,7 +85,7 @@ class _EventCursorRepository implements CopyJobRepository {
 }
 
 void main() {
-  testWidgets('P0-1 waiting 的资源错误码不渲染成任务失败，优先展示后端中文消息且 resume 可用', (tester) async {
+  testWidgets('P0-1 waiting 的资源错误码不渲染成任务失败，改用等待话术且 resume 可用', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 1600);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -102,7 +102,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('目标 U 盘已断开，请插回原目标盘。'), findsOneWidget);
+    expect(find.text('移动硬盘被拔出来了'), findsOneWidget);
+    expect(find.text('插回去会自动接着复制。'), findsOneWidget);
     expect(find.byKey(const Key('copy-job-failure-reason')), findsNothing);
     expect(find.textContaining('任务失败原因'), findsNothing);
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('copy-job-action-resume'))).onPressed, isNotNull);

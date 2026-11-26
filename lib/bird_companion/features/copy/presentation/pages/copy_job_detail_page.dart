@@ -306,14 +306,23 @@ class _DetailView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final detail = state.detail!;
+    final progress = _progressFor(detail, state.report);
+    final retryInCard = detail.state == CopyJobState.failed || (progress.failed ?? 0) > 0
+        ? detail.allowedActions.contains(CopyAllowedAction.retryFailed)
+        : false;
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          _WaitingBanner(state: detail.state, errorMessage: detail.errorMessage),
-          _JobFailureNotice(detail: detail),
+          _WaitingBanner(state: detail.state, errorMessage: detail.errorMessage, copiedCount: progress.copied),
+          _FailureCard(
+            detail: detail,
+            report: state.report,
+            acting: state.acting || !deviceAvailable || state.jobMissing,
+            onAction: onAction,
+          ),
           _StateHeader(detail: detail, state: state),
           if (detail.parentSessionId != null)
             OutlinedButton.icon(
@@ -361,11 +370,13 @@ class _DetailView extends StatelessWidget {
             onAction: onAction,
             sourceMissing: sourceMissing,
             targetMissing: targetMissing,
+            // 失败卡里已经有一个「重新复制这 N 张」，这里不再重复给第二个主动作。
+            excluded: retryInCard ? {CopyAllowedAction.retryFailed} : const {},
           ),
           if (state.eventsError != null || state.reportError != null || state.failedItemsError != null)
             ErrorNotice(
-              title: '部分任务信息暂不可用',
-              message: [if (state.eventsError != null) '任务动态读取失败', if (state.reportError != null) '结果报告读取失败', if (state.failedItemsError != null) '失败项读取失败'].join('；'),
+              title: '有一部分信息暂时读不到',
+              message: '任务本身不受影响，稍后会自动重试读取。',
               onRetry: onRetrySupplemental,
             ),
           if (state.failedItems.isNotEmpty || detail.state.isTerminal) ...[
@@ -385,48 +396,71 @@ class _DetailView extends StatelessWidget {
 }
 
 class _WaitingBanner extends StatelessWidget {
-  const _WaitingBanner({required this.state, this.errorMessage});
+  const _WaitingBanner({required this.state, this.errorMessage, this.copiedCount});
 
   final CopyJobState state;
   final String? errorMessage;
+  final int? copiedCount;
 
-  /// 等待态是资源可恢复状态，不是任务失败。后端中文消息可用时优先展示。
-  String? get _serverMessage {
-    final raw = errorMessage?.trim();
-    return raw != null && RegExp(r'[\u4e00-\u9fff]').hasMatch(raw) ? raw : null;
-  }
+  /// 等待态是资源可恢复状态，不是任务失败。文案按 `07_状态与错误提示规范` §3 改写：
+  /// 说清「为什么停」「插回去会怎样」，不再复述盒子内部的等待语。
+  ({String title, String line}) get _copy => switch (state.wire) {
+    'waiting_for_source' => (title: '相机卡被拔出来了', line: '插回去会自动接着复制。'),
+    'waiting_for_target' => (title: '移动硬盘被拔出来了', line: '插回去会自动接着复制。'),
+    'waiting_for_storage' => (title: '盒子暂时读不到存储', line: '正在等它回来，插好以后会自动接着复制。'),
+    'pause_requested' => (title: '马上暂停', line: '当前这张复制完就停下来。'),
+    'cancel_requested' => (title: '正在停止', line: '需要等盒子回话，已经复制好的照片不会删。'),
+    _ => (title: '等待设备', line: '插回去会自动接着复制。'),
+  };
 
   @override
   Widget build(BuildContext context) {
-    final fallback = switch (state.wire) {
-      'waiting_for_source' => '等待相机卡：请将源相机卡插回盒子，任务将自动继续。',
-      'waiting_for_target' => '等待原目标 U 盘：请重新插入同一目标设备，不会自动更换其他设备。',
-      'pause_requested' => '当前文件完成后暂停。',
-      'waiting_for_storage' => '存储暂不可用，任务已保留，正在等待重新核验原介质。',
-      'cancel_requested' => '正在取消：已完成的副本不会删除。',
-      _ => null,
-    };
-    if (fallback == null) return const SizedBox.shrink();
-    // 只有等待介质态使用资源级中文消息；失败态由失败原因卡单独展示。
-    final text = state.isWaitingDevice ? _serverMessage ?? fallback : fallback;
+    // 只有等待类状态才出这条横幅；失败态由 `_FailureCard` 自己说清楚。
+    final known = {
+      'waiting_for_source',
+      'waiting_for_target',
+      'waiting_for_storage',
+      'pause_requested',
+      'cancel_requested',
+    }.contains(state.wire);
+    if (!known) return const SizedBox.shrink();
+    final copy = _copy;
+    final saved = (copiedCount ?? 0) > 0 ? '已经复制的 $copiedCount 张在硬盘里。' : null;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.amberLight.withValues(alpha: .96),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.warning.withValues(alpha: .4)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(Icons.usb_off_outlined, color: AppColors.warning, size: 22),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.ink),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  copy.title,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  copy.line,
+                  style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.ink),
+                ),
+                if (saved != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    saved,
+                    style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.inkMuted),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
@@ -435,46 +469,119 @@ class _WaitingBanner extends StatelessWidget {
   }
 }
 
-/// v10 问题 2：不可恢复任务必须给出明确错误码，不把原因吞掉。
-class _JobFailureNotice extends StatelessWidget {
-  const _JobFailureNotice({required this.detail});
+/// 错误四段式（`07` 规范 §2）：哪里错 → 为什么 → 数据安全吗 → 怎么办。
+///
+/// 不出现错误码：`任务失败原因（COPY_TASK_UNRECOVERABLE）` 这种写法对用户没有意义（§5-1）。
+class _FailureCard extends StatelessWidget {
+  const _FailureCard({
+    required this.detail,
+    this.report,
+    required this.acting,
+    required this.onAction,
+  });
 
   final CopyJobDetail detail;
+  final CopyReport? report;
+  final bool acting;
+  final ValueChanged<CopyAllowedAction> onAction;
 
   @override
   Widget build(BuildContext context) {
-    // P0-1 回执：waiting/paused 的 error_code 是资源状态字段，不是任务失败。
-    // 只有 failed 终态才允许出现"任务失败原因"，避免等待盘时闪红。
-    if (detail.state != CopyJobState.failed) return const SizedBox.shrink();
-    final code = detail.errorCode?.trim();
-    final raw = detail.errorMessage?.trim();
-    final message = raw != null && RegExp(r'[\u4e00-\u9fff]').hasMatch(raw) ? raw : null;
-    if ((code == null || code.isEmpty) && message == null) return const SizedBox.shrink();
+    final progress = _progressFor(detail, report);
+    final failed = progress.failed;
+    final copied = progress.copied;
+    final retryAction = detail.allowedActions.contains(CopyAllowedAction.retryFailed) ? CopyAllowedAction.retryFailed : null;
+    final show = detail.state == CopyJobState.failed || (failed ?? 0) > 0;
+    if (!show) return const SizedBox.shrink();
+    final title = (failed ?? 0) > 0 ? '有 $failed 张没复制成功' : '这次复制没能全部完成';
+    final why = _failureReason(detail, failed);
+    final saved = (copied ?? 0) > 0 ? '已经复制好的 $copied 张都在硬盘里，没有丢。' : null;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
+      key: const Key('copy-job-failure-reason'),
       decoration: BoxDecoration(
         color: AppColors.dangerSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.danger.withValues(alpha: .35)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.danger.withValues(alpha: .38), width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            code == null || code.isEmpty ? '任务失败原因' : '任务失败原因（$code）',
-            key: const Key('copy-job-failure-reason'),
-            style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700, fontSize: 13),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.danger, height: 1.35),
+                ),
+              ),
+            ],
           ),
-          if (message != null) ...[
-            const SizedBox(height: 4),
-            Text(message, style: const TextStyle(fontSize: 12.5, color: AppColors.ink)),
+          const SizedBox(height: 10),
+          Text(why, style: const TextStyle(fontSize: 15, height: 1.55, color: AppColors.ink)),
+          if (saved != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.only(top: 10),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.danger.withValues(alpha: .3))),
+              ),
+              child: Text(
+                saved,
+                key: const Key('copy-job-failure-safe'),
+                style: const TextStyle(fontSize: 14.5, height: 1.45, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+            ),
+          ],
+          if (retryAction != null) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton(
+                key: const Key('copy-job-failure-retry'),
+                onPressed: acting ? null : () => onAction(retryAction),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.forestPrimary),
+                child: Text(
+                  (failed ?? 0) > 0 ? '重新复制这 $failed 张' : '重新复制没成功的部分',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
           ],
         ],
       ),
     );
   }
+}
+
+/// 为什么失败：优先按错误码给出人话，盒子给的中文说明次之，最后兜底一句。
+String _failureReason(CopyJobDetail detail, int? failed) {
+  final raw = detail.errorMessage?.trim();
+  final serverText = raw != null && raw.isNotEmpty && RegExp(r'[\u4e00-\u9fff]').hasMatch(raw) ? raw : null;
+  final code = (detail.errorCode ?? '').toUpperCase();
+  bool has(String needle) => code.contains(needle);
+  if (has('INSUFFICIENT_SPACE') || has('DISK_FULL') || has('NO_SPACE') || has('ENOSPC')) {
+    return failed == null ? '移动硬盘满了，剩下的放不下。' : '移动硬盘满了，剩下的 $failed 张放不下。';
+  }
+  if (has('TARGET_NOT_PRESENT') || has('TARGET_MISSING')) return '移动硬盘被拔出来了，剩下的没复制进去。';
+  if (has('SOURCE_NOT_PRESENT') || has('SOURCE_MISSING')) return '相机卡被拔出来了，剩下的没读到。';
+  if (has('STORAGE_UNAVAILABLE') || has('STORAGE_BLOCKED')) return '盒子暂时读不到存储，剩下的没复制。';
+  if (serverText != null) return serverText;
+  return '盒子没说明具体原因，可以重新复制没成功的部分。';
+}
+
+CopyTaskProgress _progressFor(CopyJobDetail detail, CopyReport? report) {
+  if (report != null) {
+    final reportHasCounts = [report.actualFileCount, report.copiedFiles, report.failedFiles, report.skippedFiles, report.notApplicableFiles].any((value) => value != null);
+    if (detail.state.isTerminal && reportHasCounts) return CopyTaskProgress.fromReport(report, state: detail.state);
+  }
+  return CopyTaskProgress.fromStats(detail.stats, detail.state);
 }
 
 class _StateHeader extends StatelessWidget {
@@ -539,8 +646,7 @@ class _ProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final terminal = detail.state.isTerminal;
-    final reportHasCounts = report != null && [report!.actualFileCount, report!.copiedFiles, report!.failedFiles, report!.skippedFiles, report!.notApplicableFiles].any((value) => value != null);
-    final progress = terminal && reportHasCounts ? CopyTaskProgress.fromReport(report!, state: detail.state) : CopyTaskProgress.fromStats(detail.stats, detail.state);
+    final progress = _progressFor(detail, report);
     final timing = CopyTaskTiming.forTask(detail, terminal ? report : null);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -636,11 +742,13 @@ class _ActionsSection extends StatelessWidget {
     required this.onAction,
     this.sourceMissing = false,
     this.targetMissing = false,
+    this.excluded = const {},
   });
 
   final CopyJobDetail detail;
   final bool acting;
   final bool sourceMissing, targetMissing;
+  final Set<CopyAllowedAction> excluded;
   final ValueChanged<CopyAllowedAction> onAction;
 
   /// P1-7 回执：严格按 allowed_actions 提供动作，不因本地猜测禁用后端允许的
@@ -655,7 +763,8 @@ class _ActionsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (detail.allowedActions.isEmpty) return const SizedBox.shrink();
+    final actions = detail.allowedActions.where((action) => !excluded.contains(action)).toList(growable: false);
+    if (actions.isEmpty) return const SizedBox.shrink();
     return TaskSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -666,7 +775,7 @@ class _ActionsSection extends StatelessWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
-              for (final action in detail.allowedActions)
+              for (final action in actions)
                 _ActionButton(
                   action: action,
                   enabled: _actionsEnabled,

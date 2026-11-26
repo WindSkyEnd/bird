@@ -83,7 +83,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('v10-2 不可恢复任务显示明确错误码，未归类项如实暴露', (tester) async {
+  testWidgets('v10-2 不可恢复任务按四段式说明，不暴露错误码，未归类项如实暴露', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 1600);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -102,8 +102,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: CopyJobDetailPage(copyJobId: 'job', repository: repository, deviceReader: () async => const CopyDeviceList(devices: []))));
     await tester.pumpAndSettle();
 
-    expect(find.text('任务失败原因（COPY_TASK_UNRECOVERABLE）'), findsOneWidget);
+    expect(find.text('这次复制没能全部完成'), findsOneWidget);
     expect(find.text('原任务无法恢复，请重新创建复制任务。'), findsOneWidget);
+    expect(find.text('已经复制好的 5 张都在硬盘里，没有丢。'), findsOneWidget);
+    expect(find.textContaining('COPY_TASK_UNRECOVERABLE'), findsNothing);
     expect(find.byKey(const Key('copy-job-unclassified')), findsOneWidget);
     expect(find.textContaining('15 项未归类'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
