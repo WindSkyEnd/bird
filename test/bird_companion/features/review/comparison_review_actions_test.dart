@@ -71,6 +71,6 @@ void main() {
 
     expect(find.text('设为精选（已选）'), findsOneWidget);
     expect(find.text('保留当前（已选）'), findsNothing);
-    expect(find.text('弃选当前（已选）'), findsNothing);
+    expect(find.text('这张不用（已选）'), findsNothing);
   });
 }
