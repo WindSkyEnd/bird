@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:aves/bird_companion/app/bird_route_args.dart';
 import 'package:aves/bird_companion/app/theme/app_colors.dart';
+import 'package:aves/bird_companion/features/gallery/domain/photo_query.dart';
 import 'package:aves/bird_companion/features/tasks/domain/task_experience.dart';
 import 'package:aves/bird_companion/features/tasks/presentation/task_experience_controller.dart';
 import 'package:aves/bird_companion/features/tasks/presentation/widgets/task_design_components.dart';
@@ -26,6 +28,7 @@ class TaskHomePage extends StatelessWidget {
     this.onOpenTask,
     this.onStartTask,
     this.onOpenCopyJobs,
+    this.onOpenGallery,
     this.onControl,
     this.copyRecoveryBanner,
   });
@@ -36,6 +39,7 @@ class TaskHomePage extends StatelessWidget {
   final ValueChanged<String>? onOpenTask;
   final ValueChanged<TaskType>? onStartTask;
   final VoidCallback? onOpenCopyJobs;
+  final ValueChanged<GalleryArgs>? onOpenGallery;
   final Future<void> Function(String taskId, TaskAction action)? onControl;
   final Widget? copyRecoveryBanner;
 
@@ -182,6 +186,24 @@ class TaskHomePage extends StatelessWidget {
     if (task.id == controller.currentTaskOrNull?.id) onOpenCurrentTask?.call();
   }
 
+  /// 「N 张还没定」直接进那批照片，并按「未标记」过滤；没有入口参数时退回任务详情。
+  void _openPendingPhotos(TaskSummary task) {
+    final openGallery = onOpenGallery;
+    final batchId = task.sourceBatchId?.trim();
+    if (openGallery == null || batchId == null || batchId.isEmpty) {
+      _openTask(task);
+      return;
+    }
+    openGallery(
+      GalleryArgs(
+        batchId,
+        pendingCount: task.pendingReviewCount,
+        initialQuery: const PhotoQuery(keepState: 'pending'),
+        restoreSavedView: false,
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------- needs
 
   Widget _needsSection(List<_NeedItem> needs) {
@@ -240,7 +262,8 @@ class TaskHomePage extends StatelessWidget {
           title: '$pendingReview 张还没定',
           subtitle: '定了才会复制',
           actionLabel: '查看这 $pendingReview 张',
-          onTap: () => _openTask(target),
+          // 直接落到这批照片，并用「未标记」筛子，省掉用户在相册里自己找。
+          onTap: () => _openPendingPhotos(target),
         ),
       );
     }
