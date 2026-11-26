@@ -1,4 +1,6 @@
+import 'package:aves/bird_companion/app/app_dependencies.dart';
 import 'package:aves/bird_companion/app/theme/app_colors.dart';
+import 'package:aves/bird_companion/core/session/device_session.dart';
 import 'package:aves/bird_companion/features/tasks/domain/task_experience.dart';
 import 'package:flutter/material.dart';
 
@@ -190,11 +192,23 @@ class TaskGroupFilter extends StatelessWidget {
   }
 }
 
+/// 断连卡片要不要自带「重新连接」：顶部已有全应用的重连横幅时就不放。
+@visibleForTesting
+bool taskNoticeShowsReconnect({required bool hasCallback, required DeviceSessionPhase? phase}) =>
+    hasCallback && phase != DeviceSessionPhase.disconnected;
+
 class TaskDisconnectedNotice extends StatelessWidget {
   const TaskDisconnectedNotice({super.key, this.onReconnect});
 
   /// 传入时给一个「重新连接」出口；走的是全应用同一套重连流程。
   final VoidCallback? onReconnect;
+
+  /// 整台盒子断开时，页面顶部已经有全应用的「重连」横幅；
+  /// 这时卡片里再放一个就是两个主动作（`07` 规范禁止清单第 6 条）。
+  bool _showsButton(BuildContext context) => taskNoticeShowsReconnect(
+    hasCallback: onReconnect != null,
+    phase: BirdCompanionScope.maybeOf(context)?.deviceSessionCubit.state.phase,
+  );
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -229,7 +243,7 @@ class TaskDisconnectedNotice extends StatelessWidget {
               ),
             ],
           ),
-          if (onReconnect != null) ...[
+          if (_showsButton(context)) ...[
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
