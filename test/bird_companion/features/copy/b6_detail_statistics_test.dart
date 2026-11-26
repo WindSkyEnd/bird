@@ -105,12 +105,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('copy-job-progress-bar')), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('copy-outcome-copied'))).data, '4');
+    expect(tester.widget<Text>(find.byKey(const Key('copy-outcome-total'))).data, '5');
+    expect(find.byKey(const Key('copy-job-progress-bar')), findsNothing, reason: '终态改用四格结果，不再给进度条');
     expect(find.text('耗时（盒子统计）：47.74 秒'), findsOneWidget);
     expect(find.text('速度（盒子统计）：2.0 KB/s'), findsOneWidget);
     expect(find.text('统计来源：终态报告'), findsWidgets);
-    expect(find.text('处理完成 5 项（复制 4，跳过 1，失败 0，不适用 0）'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
@@ -134,7 +134,7 @@ void main() {
     expect(find.text('耗时（盒子统计）：47.74 秒'), findsOneWidget);
     expect(find.text('速度（盒子统计）：2.0 KB/s'), findsOneWidget);
     expect(find.text('统计来源：任务详情'), findsWidgets);
-    expect(find.text('100%'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('copy-outcome-total'))).data, '5');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

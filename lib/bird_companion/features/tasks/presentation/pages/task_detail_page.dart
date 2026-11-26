@@ -127,6 +127,14 @@ class TaskDetailPage extends StatelessWidget {
             const SizedBox(height: 13),
             if (task.waitingForImport)
               const Text('等待导入完成', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
+            else if (task.pendingCancellation)
+              const Text('已经在停了，需要等盒子回话', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700))
+            else if (task.isFinishing)
+              // 数字到顶但任务没结束：给一句话，别让人盯着 100% 猜（07 规范 ②）。
+              Text(
+                '${_count(task.processed)} 张都做完了，等盒子核对一遍',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+              )
             else ...[
               RichText(
                 key: const Key('task-progress-emphasis'),

@@ -648,25 +648,32 @@ class _ProgressCard extends StatelessWidget {
     final terminal = detail.state.isTerminal;
     final progress = _progressFor(detail, report);
     final timing = CopyTaskTiming.forTask(detail, terminal ? report : null);
+    // 终态且有计数时改用四格结果，不再把「处理完成 93 项（复制 81，跳过 0，失败 12，不适用 0）」
+    // 这种审计口吻扔给用户（`07` 规范 §2）。取消态保留「取消时已处理 30%」，那是有信息量的。
+    final showOutcomes = terminal && detail.state != CopyJobState.cancelled && (progress.copied != null || progress.failed != null || progress.skipped != null);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: TaskSurface(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const TaskSectionTitle('任务处理情况'),
-            if (progress.percent != null) ...[
-              LinearProgressIndicator(key: const Key('copy-job-progress-bar'), value: progress.percent, minHeight: 9, color: AppColors.forestPrimary, backgroundColor: AppColors.forestSoft),
-              Text('${detail.state.wire == 'cancelled' ? '取消时已处理 ' : ''}${(progress.percent! * 100).toStringAsFixed(0)}%', key: const Key('copy-job-progress-percent')),
-            ] else
-              const Text('进度百分比暂不可用', style: TextStyle(fontSize: 12, color: AppColors.inkMuted)),
-            const SizedBox(height: 6),
-            Text(
-              progress.summary(detail.state),
-              key: const Key('copy-job-outcomes'),
-              style: const TextStyle(fontSize: 12.5, color: AppColors.inkMuted),
-            ),
-            if (progress.total != null) Text('盒子文件总数：${progress.total}', style: const TextStyle(fontSize: 12, color: AppColors.inkMuted)),
+            TaskSectionTitle(showOutcomes ? '这次的结果' : '任务处理情况'),
+            if (showOutcomes)
+              _OutcomeGrid(progress: progress)
+            else ...[
+              if (progress.percent != null) ...[
+                LinearProgressIndicator(key: const Key('copy-job-progress-bar'), value: progress.percent, minHeight: 9, color: AppColors.forestPrimary, backgroundColor: AppColors.forestSoft),
+                Text('${detail.state.wire == 'cancelled' ? '取消时已处理 ' : ''}${(progress.percent! * 100).toStringAsFixed(0)}%', key: const Key('copy-job-progress-percent')),
+              ] else
+                const Text('进度百分比暂不可用', style: TextStyle(fontSize: 12, color: AppColors.inkMuted)),
+              const SizedBox(height: 6),
+              Text(
+                progress.summary(detail.state),
+                key: const Key('copy-job-outcomes'),
+                style: const TextStyle(fontSize: 12.5, color: AppColors.inkMuted),
+              ),
+            ],
+            if (!showOutcomes && progress.total != null) Text('盒子文件总数：${progress.total}', style: const TextStyle(fontSize: 12, color: AppColors.inkMuted)),
             if (progress.hasUnexpectedRemainder(detail.state))
               Text(
                 progress.unprocessed! > 0 ? '统计未守恒：${progress.unprocessed} 项未归类（已处理 ${progress.processed} / 总数 ${progress.total}）' : '统计异常：已处理数超过盒子文件总数',
@@ -692,6 +699,54 @@ class _ProgressCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 终态四格结果：已复制 / 跳过 / 失败 / 一共。
+///
+/// 用大字分开摆，替代「处理完成 93 项（复制 81，跳过 0，失败 12，不适用 0）」这种审计口吻。
+class _OutcomeGrid extends StatelessWidget {
+  const _OutcomeGrid({required this.progress});
+
+  final CopyTaskProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final columns = scale >= 1.3 || MediaQuery.sizeOf(context).width < 360 ? 2 : 4;
+    final cells = <({String label, int? count, Color color, Key key})>[
+      (label: '已复制', count: progress.copied, color: AppColors.forestDeep, key: const Key('copy-outcome-copied')),
+      (label: '跳过', count: progress.skipped, color: AppColors.inkMuted, key: const Key('copy-outcome-skipped')),
+      (label: '失败', count: progress.failed, color: AppColors.danger, key: const Key('copy-outcome-failed')),
+      (label: '一共', count: progress.total, color: AppColors.forestDeep, key: const Key('copy-outcome-total')),
+    ];
+    return Column(
+      key: const Key('copy-job-outcomes'),
+      children: [
+        for (var start = 0; start < cells.length; start += columns)
+          Row(
+            children: [
+              for (var index = start; index < start + columns && index < cells.length; index++)
+                Expanded(child: _outcomeCell(cells[index])),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _outcomeCell(({String label, int? count, Color color, Key key}) cell) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+    child: Column(
+      children: [
+        Text(
+          cell.count == null ? '—' : '${cell.count}',
+          key: cell.key,
+          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: cell.color, height: 1.15),
+        ),
+        const SizedBox(height: 4),
+        Text(cell.label, style: const TextStyle(fontSize: 14, color: AppColors.inkMuted)),
+      ],
+    ),
+  );
 }
 
 class _DeviceSnapshotCard extends StatelessWidget {
@@ -923,7 +978,7 @@ class _FailedItemsSection extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TaskSectionTitle('失败项（${state.failedItems.length}）'),
+        TaskSectionTitle(state.failedItems.isEmpty ? '失败项' : '哪 ${state.failedItems.length} 张没成功'),
         if (state.failedItems.isEmpty)
           Text(state.failedItemsError == null ? '没有失败项。' : '失败项尚未读取，请重试。', style: const TextStyle(fontSize: 13, color: AppColors.inkMuted))
         else
