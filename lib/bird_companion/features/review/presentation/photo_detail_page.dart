@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:aves/bird_companion/app/app_dependencies.dart';
 import 'package:aves/bird_companion/app/bird_route_args.dart';
 import 'package:aves/bird_companion/app/theme/app_colors.dart';
-import 'package:aves/bird_companion/core/models/photo_models.dart' show ClarityState;
+import 'package:aves/bird_companion/core/models/photo_models.dart' show ClarityState, SpeciesCandidate;
 import 'package:aves/bird_companion/core/models/review_models.dart';
 import 'package:aves/bird_companion/core/models/tag_input.dart';
 import 'package:aves/bird_companion/core/errors/user_message_mapper.dart';
@@ -556,7 +556,11 @@ class _RecognitionSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = detail.photo.summary;
-    final candidate = summary.recognition?.isOriginalVerified == false ? null : summary.recognition?.candidates.firstOrNull;
+    final candidates = summary.recognition?.isOriginalVerified == false
+        ? const <SpeciesCandidate>[]
+        : summary.recognition?.candidates ?? const <SpeciesCandidate>[];
+    final candidate = candidates.firstOrNull;
+    final alternate = candidates.length > 1 ? candidates[1] : null;
     final hasManual = species.isNotEmpty || detail.decision?.userSpeciesId?.isNotEmpty == true;
     final confidence = candidate?.confidence;
     final score = summary.rating?.totalScore;
@@ -584,7 +588,7 @@ class _RecognitionSummary extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(
+                  Flexible(
                     child: Text(
                       species.isEmpty
                           ? hasManual
@@ -596,33 +600,168 @@ class _RecognitionSummary extends StatelessWidget {
                       style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: AppColors.brandDark, fontWeight: FontWeight.w900),
                     ),
                   ),
+                  if (!hasManual && candidate != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: AppColors.brandLight, borderRadius: BorderRadius.circular(7)),
+                      child: const Text('AI 建议', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.brand)),
+                    ),
+                  ],
+                  const Spacer(),
                   if (summary.isRecommended) const Chip(label: Text('建议保留')),
                   const SizedBox(width: 4),
                   const Icon(Icons.edit_outlined, color: AppColors.brand),
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
-                hasManual
-                    ? '人工修正 · 无模型置信度'
-                    : confidence == null
-                    ? 'AI 识别度：等待确认'
-                    : 'AI 识别度：${UserFacingText.recognitionPercent(confidence)}',
-                style: Theme.of(context).textTheme.titleLarge,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (!hasManual) ...[
+                    _ConfidenceBadge(
+                      label: UserFacingText.confidenceBand(confidence, lowConfidence: summary.recognition?.isLowConfidence ?? false),
+                      confident: (confidence ?? 0) >= .55,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Text(
+                      hasManual
+                          ? '你自己选的鸟种，不带 AI 的把握程度'
+                          : confidence == null
+                          ? 'AI 还没给出结果'
+                          : _confidenceNote(confidence),
+                      style: const TextStyle(fontSize: 13.5, color: AppColors.inkMuted),
+                    ),
+                  ),
+                ],
               ),
-              if (confidence != null && !hasManual) ...[
-                const SizedBox(height: 10),
-                LinearProgressIndicator(value: confidence, minHeight: 7, borderRadius: BorderRadius.circular(99)),
+              if (!hasManual && alternate != null) ...[
+                const SizedBox(height: 12),
+                _AlternateSpecies(name: alternate.name),
               ],
               const SizedBox(height: 14),
-              Text('清晰度：$clarity', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.brand)),
-              Text('综合评级：$quality', style: Theme.of(context).textTheme.bodyMedium),
+              Row(
+                children: [
+                  Expanded(
+                    child: _FactBlock(
+                      label: '清晰度',
+                      value: clarity,
+                      valueKey: const ValueKey('photo-detail-clarity'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _FactBlock(
+                      label: '综合评级',
+                      value: quality,
+                      valueKey: const ValueKey('photo-detail-quality'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+String _confidenceNote(double confidence) {
+  if (confidence >= .85) return 'AI 比较有把握，也可以自己再确认一次';
+  if (confidence >= .55) return 'AI 也有点犹豫，建议你看一眼再定';
+  return 'AI 也只是猜，最好你自己定';
+}
+
+class _ConfidenceBadge extends StatelessWidget {
+  const _ConfidenceBadge({required this.label, required this.confident});
+
+  final String label;
+  final bool confident;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+    decoration: BoxDecoration(
+      color: confident ? AppColors.amberLight : AppColors.mist,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w800,
+        color: confident ? const Color(0xFF7E4E0C) : AppColors.inkMuted,
+      ),
+    ),
+  );
+}
+
+class _AlternateSpecies extends StatelessWidget {
+  const _AlternateSpecies({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+    decoration: BoxDecoration(
+      color: AppColors.paper,
+      border: Border.all(color: AppColors.outline),
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink)),
+              const SizedBox(height: 2),
+              const Text('也可能是它，AI 分得不太清', style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        const Text('另一种可能', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.inkMuted)),
+      ],
+    ),
+  );
+}
+
+class _FactBlock extends StatelessWidget {
+  const _FactBlock({required this.label, required this.value, this.valueKey});
+
+  final String label;
+  final String value;
+  final Key? valueKey;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
+    decoration: BoxDecoration(
+      color: AppColors.paperStrong,
+      border: Border.all(color: AppColors.outline),
+      borderRadius: BorderRadius.circular(15),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 13, color: AppColors.inkFaint)),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          key: valueKey,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.brandDark),
+        ),
+      ],
+    ),
+  );
 }
 
 class _QuickActions extends StatelessWidget {

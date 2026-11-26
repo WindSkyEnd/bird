@@ -19,8 +19,9 @@ void main() {
       ..rating = const RatingResult(totalScore: 2.68);
     await tester.pumpWidget(_app(repository, const PhotoDetailPage(fileId: 'p1')));
     await tester.pumpAndSettle();
-    expect(find.text('清晰度：模糊'), findsOneWidget);
-    expect(find.text('综合评级：一般'), findsOneWidget);
+    expect(find.text('清晰度'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('photo-detail-clarity'))).data, '模糊');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('photo-detail-quality'))).data, '一般');
     expect(find.text('照片质量：一般'), findsNothing);
   });
   testWidgets('真实详情页恢复 AI 鸟种入口限制重入并保留其他人工字段', (tester) async {
