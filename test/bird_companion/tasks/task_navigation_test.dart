@@ -431,7 +431,7 @@ void main() {
 
     expect(find.byKey(const Key('task-progress-emphasis')), findsOneWidget);
     expect(find.byKey(const Key('task-timeline-connector')), findsNWidgets(3));
-    expect(find.byKey(const Key('task-detail-info-icon')), findsNWidgets(4));
+    expect(find.byKey(const Key('task-detail-info-icon')), findsNWidgets(2));
     await tester.ensureVisible(find.text('取消任务'));
     await tester.pumpAndSettle();
     expect(find.text('取消任务').hitTestable(), findsOneWidget);
@@ -488,7 +488,9 @@ void main() {
     expect(find.text('导入/索引'), findsOneWidget);
     expect(find.text('崇明东滩 7月16日'), findsOneWidget);
     expect(find.text('DSC_2384.ARW'), findsOneWidget);
-    expect(find.text('42 MB/s'), findsOneWidget);
+    // 处理速度不再进界面（对用户没有意义，见 05 文件 §2-4）。
+    expect(find.text('42 MB/s'), findsNothing);
+    expect(find.text('处理速度'), findsNothing);
     expect(find.text('AI 照片分析'), findsNothing);
   });
 

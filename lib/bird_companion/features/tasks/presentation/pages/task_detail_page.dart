@@ -240,17 +240,25 @@ class TaskDetailPage extends StatelessWidget {
     return (index: index, known: known);
   }
 
-  Widget _details(TaskSummary task) => TaskSurface(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-    child: Column(
-      children: [
-        _line(Icons.folder_outlined, '来源批次', task.sourceBatch ?? '等待盒子返回'),
-        _line(Icons.insert_drive_file_outlined, '当前文件', task.currentFile ?? '等待处理'),
-        _line(Icons.speed_rounded, '处理速度', task.speed ?? '--'),
-        _line(Icons.gpp_maybe_outlined, '失败数量', '${task.failedCount ?? 0}', divider: false),
-      ],
-    ),
-  );
+  Widget _details(TaskSummary task) {
+    // 一屏字段越少越好（05 文件 §2-4）：来源批次常驻，正在跑时补当前文件，
+    // 处理速度不进界面（对用户没有意义），失败数量只在真失败时出现。
+    final failed = task.failedCount ?? 0;
+    final currentFile = task.currentFile?.trim();
+    final rows = <(IconData, String, String)>[
+      (Icons.folder_outlined, '来源批次', task.sourceBatch ?? '等待盒子返回'),
+      if (task.state != TaskRunState.completed && task.state != TaskRunState.cancelled && currentFile != null && currentFile.isNotEmpty) (Icons.insert_drive_file_outlined, '当前文件', currentFile),
+      if (failed > 0) (Icons.gpp_maybe_outlined, '失败数量', '$failed'),
+    ];
+    return TaskSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      child: Column(
+        children: [
+          for (final (index, row) in rows.indexed) _line(row.$1, row.$2, row.$3, divider: index != rows.length - 1),
+        ],
+      ),
+    );
+  }
 
   Widget _failureNotice(TaskSummary task) => Container(
     width: double.infinity,

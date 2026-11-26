@@ -326,7 +326,9 @@ class _ViewState extends State<_View> {
                       childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                       children: [
                         ListTile(title: const Text('文件名'), trailing: Text(detail.photo.summary.filename)),
-                        ListTile(title: const Text('拍摄时间'), trailing: Text(_formatCapturedAt(detail.photo.summary.capturedAt))),
+                        // 没有拍摄时间就整行不显示，别写「盒子未提供」——那是内部系统名（05 文件 §2-3）。
+                        if (detail.photo.summary.capturedAt != null)
+                          ListTile(title: const Text('拍摄时间'), trailing: Text(_formatCapturedAt(detail.photo.summary.capturedAt))),
                         ExifPanel(exif: detail.photo.exif),
                         SizedBox(
                           width: double.infinity,
@@ -797,12 +799,24 @@ class _QuickActions extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 5)),
-              onPressed: saving ? null : onKeep,
-              icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
-              label: Text(keepState == KeepState.keep ? '已保留' : '保留', maxLines: 1, style: const TextStyle(fontSize: 14)),
-            ),
+            // 按钮只写动作（保留），状态靠实心/描边区分——别让一个按钮既当动作又当状态（05 文件 §2-2）。
+            child: keepState == KeepState.keep
+                ? FilledButton.icon(
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 5)),
+                    onPressed: saving ? null : onKeep,
+                    icon: const Icon(Icons.check_circle_rounded, size: 20),
+                    label: const Text('保留', maxLines: 1, style: TextStyle(fontSize: 14)),
+                  )
+                : OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      foregroundColor: AppColors.brand,
+                      side: BorderSide(color: AppColors.brand.withValues(alpha: .5)),
+                    ),
+                    onPressed: saving ? null : onKeep,
+                    icon: const Icon(Icons.check_circle_outline_rounded, size: 20),
+                    label: const Text('保留', maxLines: 1, style: TextStyle(fontSize: 14)),
+                  ),
           ),
         ],
       ),
@@ -811,8 +825,8 @@ class _QuickActions extends StatelessWidget {
 }
 
 String _formatCapturedAt(DateTime? value) {
-  if (value == null) return '盒子未提供';
+  if (value == null) return '';
   final local = value.toLocal();
   String two(int number) => number.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
 }
