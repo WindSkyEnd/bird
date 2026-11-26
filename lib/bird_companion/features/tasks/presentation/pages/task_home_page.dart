@@ -235,13 +235,16 @@ class TaskHomePage extends StatelessWidget {
 
     for (final task in tasks.where((task) => task.state == TaskRunState.failed)) {
       final failed = task.failedCount ?? 0;
+      final done = task.processed - failed;
+      final reason = task.failureReason ?? '点开看看原因';
       items.add(
         _NeedItem(
           taskId: task.id,
           icon: Icons.error_outline_rounded,
           hot: true,
           title: failed > 0 ? '$failed 张没成功' : '${_actionLabel(task.type)}失败',
-          subtitle: task.failureReason ?? '点开查看原因',
+          // 先说为什么，再补一句"已经做完的没丢"——老人最担心这个（07 规范 §2 第 3 段）。
+          subtitle: done > 0 ? '$reason，已经做完的 $done 张没丢' : reason,
           actionLabel: '查看原因',
           onTap: () => _openTask(task),
         ),
@@ -275,7 +278,8 @@ class TaskHomePage extends StatelessWidget {
           icon: Icons.pause_circle_outline_rounded,
           hot: false,
           title: '${_actionLabel(task.type)}暂停了',
-          subtitle: '继续后会接着做',
+          // 有原因就写原因（例如盘被拔了），没有才写"继续后会接着做"。
+          subtitle: task.failureReason ?? '继续后会接着做',
           actionLabel: '继续',
           onTap: () {
             final control = onControl;
