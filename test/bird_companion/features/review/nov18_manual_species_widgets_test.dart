@@ -67,13 +67,17 @@ void main() {
       ),
     ));
     expect(find.text('AI 原始结果：血雉'), findsOneWidget);
-    expect(find.text('AI 候选概率：87.3%'), findsWidgets);
+    // 不给百分比，只给把握档（06 文件 §3 / 23 稿）。
+    expect(find.text('AI 认为很可能是它'), findsOneWidget);
+    expect(find.textContaining('87.3%'), findsNothing);
     expect(find.text('待确认鸟种'), findsNothing);
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, isEmpty);
     final other = find.text('山鹧鸪');
     await tester.ensureVisible(other);
     await tester.tap(other);
     await tester.pump();
+    // 列表懒加载：滚下去以后顶部卡片会被回收，断言前先滚回去。
+    await tester.scrollUntilVisible(find.text('AI 原始结果：血雉'), -300, scrollable: find.byType(Scrollable).first);
     expect(find.text('AI 原始结果：血雉'), findsOneWidget);
     expect(find.text('拟修改为：山鹧鸪'), findsOneWidget);
   });

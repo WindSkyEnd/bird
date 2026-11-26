@@ -104,7 +104,7 @@ class _ReviewEditPageState extends State<ReviewEditPage> {
               },
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: '选择候选或输入人工鸟种，可留空',
+                hintText: '输入鸟名，或从下面选',
                 suffixIcon: _searching ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2)) : null,
               ),
             ),
@@ -142,6 +142,7 @@ class _ReviewEditPageState extends State<ReviewEditPage> {
                     for (var index = 0; index < _candidates.length; index++) ...[
                       _CandidateTile(
                         candidate: _candidates[index],
+                        rank: index,
                         selected: _species.text.trim() == _candidates[index].name,
                         onTap: () => setState(() {
                           _species.text = _candidates[index].name;
@@ -153,6 +154,14 @@ class _ReviewEditPageState extends State<ReviewEditPage> {
                   ],
                 ),
               ),
+            if (_candidates.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xs),
+              // 说清"自己选的名字意味着什么"，别让用户以为那是 AI 的确认（06 文件 §3）。
+              const Text(
+                '你自己选的名字，不带 AI 的把握程度，会覆盖原来的建议。',
+                style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.inkMuted),
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             Text('人工标签', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: AppColors.brandDark)),
             const SizedBox(height: AppSpacing.sm),
@@ -178,6 +187,16 @@ class _ReviewEditPageState extends State<ReviewEditPage> {
             SizedBox(
               height: AppSpacing.largeButtonHeight,
               child: FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save_outlined), label: const Text('保存修改')),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              height: AppSpacing.buttonHeight,
+              child: OutlinedButton.icon(
+                key: const Key('review-edit-keep-pending'),
+                onPressed: _saveAsPending,
+                icon: const Icon(Icons.schedule_rounded),
+                label: const Text('先放着，以后再定'),
+              ),
             ),
           ],
         ),
@@ -231,6 +250,18 @@ class _ReviewEditPageState extends State<ReviewEditPage> {
   void _save() => Navigator.of(context).pop(
     ReviewEditResult(
       keepState: _keep,
+      speciesId: _speciesId,
+      species: _species.text.trim(),
+      score: _score.text.trim(),
+      tags: _tags.text.trim(),
+    ),
+  );
+
+  /// 「先放着，以后再定」：不确定是合法答案（对应 06 文件 §2 的 23 稿）。
+  /// 照片进入"还没定"队列，已经填的标签和评分照样保留。
+  void _saveAsPending() => Navigator.of(context).pop(
+    ReviewEditResult(
+      keepState: KeepState.pending,
       speciesId: _speciesId,
       species: _species.text.trim(),
       score: _score.text.trim(),
@@ -340,7 +371,10 @@ class _CurrentResultCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: AppColors.brandDark)),
                 if (manualSpecies.isEmpty && aiCandidate != null) ...[
                   const SizedBox(height: AppSpacing.xs),
-                  Text('AI 候选概率：${UserFacingText.recognitionPercent(aiCandidate!.confidence)}', style: const TextStyle(color: AppColors.inkMuted)),
+                  Text(
+                    'AI 认为${UserFacingText.confidenceBand(aiCandidate!.confidence)}是它',
+                    style: const TextStyle(color: AppColors.inkMuted),
+                  ),
                 ],
                 if (draft != manualSpecies) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -366,11 +400,19 @@ class _EditPhotoPlaceholder extends StatelessWidget {
 }
 
 class _CandidateTile extends StatelessWidget {
-  const _CandidateTile({required this.candidate, required this.selected, required this.onTap});
+  const _CandidateTile({required this.candidate, required this.rank, required this.selected, required this.onTap});
 
   final SpeciesCandidate candidate;
+  final int rank;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 不给百分比，只给把握档：第一名说"很可能/可能/不确定"，后面的说"也可能"（06 文件 §3）。
+  String get _band => rank == 0
+      ? UserFacingText.confidenceBand(candidate.confidence)
+      : candidate.confidence >= .3
+      ? '也可能'
+      : '可能性更小';
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -378,7 +420,7 @@ class _CandidateTile extends StatelessWidget {
     leading: Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: AppColors.brand),
     title: Text(candidate.name),
     subtitle: Text(
-      '${candidate.latinName?.isNotEmpty == true ? '${candidate.latinName}\n' : ''}AI 候选概率：${UserFacingText.recognitionPercent(candidate.confidence)}',
+      '${candidate.latinName?.isNotEmpty == true ? '${candidate.latinName}\n' : ''}$_band',
       style: TextStyle(color: selected ? AppColors.brand : AppColors.inkMuted, fontWeight: FontWeight.w700),
     ),
     onTap: onTap,
