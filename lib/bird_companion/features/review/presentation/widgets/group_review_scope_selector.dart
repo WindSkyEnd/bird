@@ -23,19 +23,23 @@ class GroupReviewScopeSelector extends StatelessWidget {
           fontWeight: FontWeight.w800,
         ),
       ),
-      const Spacer(),
+      const SizedBox(width: 12),
       Flexible(
         child: SegmentedButton<bool>(
           key: const Key('group-review-action-scope'),
           showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+          ),
           segments: [
             const ButtonSegment<bool>(
               value: false,
-              label: Text('当前照片'),
+              label: Text('当前照片', maxLines: 1),
             ),
             ButtonSegment<bool>(
               value: true,
-              label: Text('整组 $memberCount 张'),
+              label: Text('整组 $memberCount 张', maxLines: 1),
             ),
           ],
           selected: {applyToWholeGroup},
