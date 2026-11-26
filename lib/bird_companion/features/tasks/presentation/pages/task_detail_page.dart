@@ -260,21 +260,46 @@ class TaskDetailPage extends StatelessWidget {
     );
   }
 
-  Widget _failureNotice(TaskSummary task) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: AppColors.amberLight, borderRadius: BorderRadius.circular(10)),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(task.failureReason!, style: const TextStyle(color: AppColors.ink, height: 1.4)),
-        ),
-      ],
-    ),
-  );
+  /// 错误三段式（07 规范 §2）：哪里错 → 为什么 → 已经做完的还在。
+  ///
+  /// "怎么办"由下面的任务操作区回答，不在这里再放一个按钮。
+  Widget _failureNotice(TaskSummary task) {
+    final failed = task.failedCount ?? 0;
+    final done = task.processed - failed;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.amberLight, borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  failed > 0 ? '有 $failed 张没成功' : '这次没能全部完成',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(task.failureReason!, style: const TextStyle(color: AppColors.ink, height: 1.45)),
+          if (done > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '已经做完的 $done 张没丢。',
+              key: const Key('task-failure-safe'),
+              style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700, height: 1.45),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _reconnectingNotice() => Container(
     width: double.infinity,
@@ -529,7 +554,7 @@ class TaskDetailPage extends StatelessWidget {
   }
 
   String _stateLabel(TaskSummary task) => task.pendingCancellation
-      ? '取消待确认'
+      ? '正在停止'
       : task.waitingForImport
       ? '等待导入完成'
       : task.isFinishing

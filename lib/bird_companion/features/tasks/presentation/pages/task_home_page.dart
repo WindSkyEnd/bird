@@ -293,7 +293,8 @@ class TaskHomePage extends StatelessWidget {
       );
     }
 
-    return items.take(3).toList(growable: false);
+    // 不截断：被截掉的暂停任务在「以前的任务」里也看不到，等于凭空消失。
+    return items;
   }
 
   // ---------------------------------------------------------------- start
@@ -458,8 +459,15 @@ class _RunningCard extends StatelessWidget {
               style: TaskUi.captionText,
             ),
             const SizedBox(height: 12),
-            if (waiting || finishing)
-              Text(waiting ? '盒子正在导入照片，完成后自动开始识别。' : '已经处理完，等盒子核对结果。', style: TaskUi.bodyText)
+            if (waiting || finishing || task.pendingCancellation)
+              Text(
+                waiting
+                    ? '盒子正在导入照片，完成后自动开始识别。'
+                    : task.pendingCancellation
+                    ? '已经在停了，需要等盒子回话；已经做好的不会丢。'
+                    : '已经处理完，等盒子核对结果。',
+                style: TaskUi.bodyText,
+              )
             else ...[
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -513,7 +521,7 @@ class _RunningCard extends StatelessWidget {
                     style: TaskUi.captionText,
                   ),
                 ),
-                if (task.availableActions.contains(TaskAction.pause) && !finishing)
+                if (task.availableActions.contains(TaskAction.pause) && !finishing && !task.pendingCancellation)
                   _GhostButton(
                     key: const Key('task-current-pause'),
                     label: '暂停',
@@ -552,6 +560,7 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final (String label, Color background, Color foreground) = switch (task) {
       _ when task.waitingForImport => ('等待导入完成', const Color(0x8CD8DDCF), TaskUi.secondaryInk),
+      _ when task.pendingCancellation => ('正在停止', const Color(0x8CD8DDCF), TaskUi.secondaryInk),
       _ when task.isFinishing => ('收尾中', AppColors.forestSoft, AppColors.forestPrimary),
       _ when task.state == TaskRunState.failed => (
         (task.failedCount ?? 0) > 0 ? '有 ${task.failedCount} 张没成功' : '失败',
