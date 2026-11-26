@@ -504,7 +504,7 @@ class CopyContentStep extends StatelessWidget {
         if ((state.selectionDiscardedCount ?? 0) > 0) ...[
           const SizedBox(height: 8),
           Text(
-            '其中 ${state.selectionDiscardedCount} 张为已弃选照片，复制不会改变其审阅状态。',
+            '其中 ${state.selectionDiscardedCount} 张已标记为不用，复制不会改变其审阅状态。',
             style: const TextStyle(color: AppColors.pending, fontSize: 12.5, height: 1.4),
           ),
         ],

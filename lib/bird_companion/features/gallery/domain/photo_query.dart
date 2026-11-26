@@ -189,7 +189,7 @@ class PhotoQuery {
 String _keepStateLabel(String value) => switch (value.toLowerCase()) {
   'keep' => '已保留',
   'pending' => '未标记',
-  'discard' => '已弃选',
+  'discard' => '不用',
   'featured' => '精选',
   _ => '其他',
 };
