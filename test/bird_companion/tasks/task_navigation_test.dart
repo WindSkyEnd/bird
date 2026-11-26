@@ -58,8 +58,13 @@ void main() {
       ),
     );
 
-    final copyAction = find.descendant(of: find.byType(GridView), matching: find.text('复制照片'));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -260));
+    final copyAction = find.byKey(const Key('task-action-copy'));
+    await tester.scrollUntilVisible(
+      copyAction,
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(copyAction);
     await tester.pumpAndSettle();
     await tester.tap(copyAction);
     await tester.pumpAndSettle();
@@ -91,11 +96,10 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const Key('task-executable-actions-button')));
+    final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-    );
+    await tester.tap(importTile);
     await tester.pumpAndSettle();
     expect(find.text('已检测到存储卡'), findsOneWidget);
 
@@ -122,11 +126,10 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const Key('task-executable-actions-button')));
+    final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-    );
+    await tester.tap(importTile);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('开始建立批次'));
     await tester.tap(find.text('开始建立批次'));
@@ -228,7 +231,8 @@ void main() {
     expect(find.byKey(const Key('task-home-page')), findsOneWidget);
     expect(controller.currentTask.type, TaskType.copy);
     expect(controller.currentTask.state, TaskRunState.completed);
-    expect(find.text('2,012 / 2,012 张'), findsOneWidget);
+    // 完成的任务从「正在运行」移入「以前的任务」，用历史行核对进度。
+    expect(find.textContaining('处理 2,012/2,012'), findsOneWidget);
     expect(find.text('演示审阅'), findsNothing);
     expect(find.text('确认复制'), findsNothing);
     expect(find.text('照片复制完成'), findsNothing);
@@ -614,11 +618,10 @@ Future<void> _pumpShellToReview(WidgetTester tester, TaskExperienceController co
       home: BirdDemoShell(taskController: controller),
     ),
   );
-  await tester.tap(find.byKey(const Key('task-executable-actions-button')));
-  await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-  );
+  final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
+    await tester.pumpAndSettle();
+    await tester.tap(importTile);
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('开始建立批次'));
   await tester.tap(find.text('开始建立批次'));

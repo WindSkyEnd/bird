@@ -212,6 +212,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
               onOpenTask: _openTask,
               onStartTask: _startTask,
               onOpenCopyJobs: _openCopyJobs,
+              onControl: _control,
               copyRecoveryBanner: _buildCopyOverview(context),
             ),
           ),
