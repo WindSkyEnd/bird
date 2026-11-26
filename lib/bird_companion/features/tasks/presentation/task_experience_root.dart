@@ -214,6 +214,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
               onStartTask: _startTask,
               onOpenCopyJobs: _openCopyJobs,
               onOpenGallery: widget.onOpenGallery,
+              onReconnect: () => openReconnectConnection(context),
               onControl: _control,
               copyRecoveryBanner: _buildCopyOverview(context),
             ),
@@ -414,6 +415,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
                                     builder: (_) => TaskDetailPage(
                                       controller: controller,
                                       taskId: jobId,
+                                      onReconnect: () => openReconnectConnection(context),
                                       incrementalPanel: ListenableBuilder(
                                         listenable: controller,
                                         builder: (_, _) => Column(
@@ -528,6 +530,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
         builder: (_) => TaskDetailPage(
           controller: controller,
           taskId: taskId,
+          onReconnect: () => openReconnectConnection(context),
           incrementalPanel: refreshedTask.type == TaskType.aiAnalysis
               ? Column(
                   children: [

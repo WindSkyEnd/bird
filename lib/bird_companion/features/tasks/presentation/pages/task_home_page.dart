@@ -29,6 +29,7 @@ class TaskHomePage extends StatelessWidget {
     this.onStartTask,
     this.onOpenCopyJobs,
     this.onOpenGallery,
+    this.onReconnect,
     this.onControl,
     this.copyRecoveryBanner,
   });
@@ -40,6 +41,7 @@ class TaskHomePage extends StatelessWidget {
   final ValueChanged<TaskType>? onStartTask;
   final VoidCallback? onOpenCopyJobs;
   final ValueChanged<GalleryArgs>? onOpenGallery;
+  final VoidCallback? onReconnect;
   final Future<void> Function(String taskId, TaskAction action)? onControl;
   final Widget? copyRecoveryBanner;
 
@@ -70,7 +72,7 @@ class TaskHomePage extends StatelessWidget {
                         ?copyRecoveryBanner,
                         if (controller.hasDisconnectedTask) ...[
                           const SizedBox(height: 12),
-                          const TaskDisconnectedNotice(),
+                          TaskDisconnectedNotice(onReconnect: onReconnect),
                         ],
                         _sectionGap,
                         _runningSection(running),

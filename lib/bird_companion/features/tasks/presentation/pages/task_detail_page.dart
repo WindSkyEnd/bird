@@ -20,6 +20,7 @@ class TaskDetailPage extends StatelessWidget {
     this.onExportLog,
     this.allowDemoCompletion = false,
     this.incrementalPanel,
+    this.onReconnect,
   });
 
   final TaskExperienceController controller;
@@ -30,6 +31,7 @@ class TaskDetailPage extends StatelessWidget {
   final Future<String> Function(String taskId)? onExportLog;
   final bool allowDemoCompletion;
   final Widget? incrementalPanel;
+  final VoidCallback? onReconnect;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -70,7 +72,7 @@ class TaskDetailPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (controller.connectionState == TaskConnectionState.disconnected) ...[
-              const TaskDisconnectedNotice(),
+              TaskDisconnectedNotice(onReconnect: onReconnect),
               const SizedBox(height: 12),
             ] else if (controller.connectionState == TaskConnectionState.reconnecting) ...[
               _reconnectingNotice(),

@@ -191,7 +191,10 @@ class TaskGroupFilter extends StatelessWidget {
 }
 
 class TaskDisconnectedNotice extends StatelessWidget {
-  const TaskDisconnectedNotice({super.key});
+  const TaskDisconnectedNotice({super.key, this.onReconnect});
+
+  /// 传入时给一个「重新连接」出口；走的是全应用同一套重连流程。
+  final VoidCallback? onReconnect;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -200,27 +203,51 @@ class TaskDisconnectedNotice extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       border: Border.all(color: AppColors.warning.withValues(alpha: .34)),
     ),
-    child: const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 22,
-            color: AppColors.warning,
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 22,
+                color: AppColors.warning,
+              ),
+              SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  '连接已断开，盒子任务可能仍在运行；连上以后会自动刷新。',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
           ),
-          SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              '连接已断开，盒子任务可能仍在运行；重新连接后刷新任务进度。',
-              style: TextStyle(
-                color: AppColors.ink,
-                fontSize: 13,
-                height: 1.35,
+          if (onReconnect != null) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                key: const Key('task-reconnect-button'),
+                onPressed: onReconnect,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('重新连接'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.forestPrimary,
+                  minimumSize: const Size(0, 44),
+                  side: BorderSide(color: AppColors.forestPrimary.withValues(alpha: .45), width: 1.4),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     ),
