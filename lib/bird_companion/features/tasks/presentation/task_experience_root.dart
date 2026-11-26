@@ -10,6 +10,7 @@ import 'package:aves/bird_companion/features/smart_follow/presentation/entry/sma
 import 'package:aves/bird_companion/features/copy/presentation/widgets/active_copy_jobs_banner.dart';
 
 import 'package:aves/bird_companion/app/app_dependencies.dart';
+import 'package:aves/bird_companion/app/theme/app_colors.dart';
 import 'package:aves/bird_companion/app/app_router.dart';
 import 'package:aves/bird_companion/app/bird_route_args.dart';
 import 'package:aves/bird_companion/core/errors/user_message_mapper.dart';
@@ -299,6 +300,16 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
           if (mounted) {
             _openingCopy = true;
             try {
+              // 未确认的照片不默认流进复制：先把选择权交给用户。
+              final pendingReview = _pendingReviewFor(batchId);
+              if (pendingReview > 0) {
+                final proceed = await _confirmPendingReview(batchId, pendingReview);
+                if (proceed != true) {
+                  if (mounted) widget.onOpenGallery(GalleryArgs(batchId));
+                  return;
+                }
+              }
+              if (!mounted) return;
               await Navigator.of(context).pushNamed<void>(
                 BirdRoutes.copyConfirmation,
                 arguments: CopyConfirmationArgs(batchId, enableSmartFollow: true),
@@ -650,6 +661,74 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
     return downloaded.file.path;
   }
 
+  /// 当前批次里还没定的照片数量（来自任务摘要，不额外请求接口）。
+  int _pendingReviewFor(String batchId) {
+    final controller = _controller;
+    if (controller == null) return 0;
+    var total = 0;
+    for (final task in controller.tasks) {
+      final taskBatch = task.sourceBatchId?.trim();
+      if (taskBatch != null && taskBatch.isNotEmpty && taskBatch != batchId) continue;
+      total += task.pendingReviewCount ?? 0;
+    }
+    return total;
+  }
+
+  /// 复制前的闸门：未确认的照片不默认流进复制。
+  Future<bool?> _confirmPendingReview(String batchId, int pending) => showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: AppColors.paper,
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: AppColors.warning, size: 24),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '其中 $pending 张还没定',
+                    key: const Key('copy-pending-review-gate'),
+                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.forestDeep),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              '定下来之前，这些照片的鸟种可能是错的，还会一起写进照片信息。',
+              style: TextStyle(fontSize: 15, color: AppColors.mutedInk, height: 1.5),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton(
+                key: const Key('copy-pending-review-proceed'),
+                onPressed: () => Navigator.of(sheetContext).pop(true),
+                child: Text('全部 $pending 张一起复制'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: OutlinedButton(
+                key: const Key('copy-pending-review-first'),
+                onPressed: () => Navigator.of(sheetContext).pop(false),
+                child: const Text('先去确认'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
   void _showError(BuildContext context, Object error) {
     if (error is SmartFollowCreationPending || error is SmartFollowConfirmationRequired) {
       final text = error is SmartFollowConfirmationRequired ? error.message : error.toString();
