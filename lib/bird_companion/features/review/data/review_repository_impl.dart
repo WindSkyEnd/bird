@@ -710,6 +710,7 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
       version: summary.version,
       userSpeciesId: summary.userSpeciesId,
       userSpecies: summary.userSpecies,
+      speciesSource: summary.speciesSource,
     );
   }
 }

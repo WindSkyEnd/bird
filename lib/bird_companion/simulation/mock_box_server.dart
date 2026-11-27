@@ -256,6 +256,8 @@ class MockBoxServer {
   Future<void> completeJob(String jobId, {bool emitEvent = true}) async {
     final job = _jobs[jobId];
     if (job == null) throw ArgumentError.value(jobId, 'jobId', 'Unknown job');
+    // 收尾结束后阶段回到 completed，别让已完成任务继续挂着 finalizing。
+    if (job['workflow_stage'] != null) job['workflow_stage'] = 'completed';
     job
       ..['job_state'] = 'completed'
       ..['progress'] = 1.0
@@ -277,6 +279,7 @@ class MockBoxServer {
     if (job['job_type'] == 'analysis') {
       // 分析完成 → 批次进入可审阅，计数随照片状态刷新（真实盒子会主动更新摘要）。
       _syncCreatedProjectCounts();
+      _refreshJobPendingCounts();
       final analysisProjectId = job['source_project_id']?.toString();
       if (analysisProjectId != null && analysisProjectId.isNotEmpty) {
         _createdProjects[analysisProjectId]?['state'] = 'ready_to_review';
@@ -1339,6 +1342,9 @@ class MockBoxServer {
       'safety_reserve_bytes': 1538260172,
       'unsupported_count': 0,
       'missing_count': 1,
+      // 后端 P1：本次计划复制的文件里人工 keep_state=pending 的数量，按文件计。
+      // 模拟盒子按当前批次待确认照片折算 RAW+JPEG 对，演示时能真的弹出核对框。
+      'pending_review_count': min(files, ((_photoSummaryCounts()['pending_review_count'] as int) * 2).clamp(0, files)),
     });
   }
 
@@ -1971,6 +1977,20 @@ class MockBoxServer {
         _workflowLastTickAt.remove(id);
         continue;
       }
+      // P5 收尾态：进度先到 100%，盒子还要核对结果才能给 completed。留约
+      // 1.2s 的 finalizing 窗口，真机上「正在收尾」才看得到。
+      const finalizingAtMs = 10800;
+      if (elapsed >= finalizingAtMs && job['workflow_stage'] != 'finalizing') {
+        job
+          ..['workflow_stage'] = 'finalizing'
+          ..['progress'] = 1.0
+          ..['finished_count'] = total
+          ..['estimated_remaining_seconds'] = 0
+          ..['version'] = (job['version'] as int) + 1
+          ..['updated_at'] = now.toUtc().toIso8601String();
+        await _emitJob(job);
+        continue;
+      }
       final finished = min(total, total * elapsed ~/ totalMs);
       if (finished <= (job['finished_count'] as int)) continue;
       job
@@ -2298,6 +2318,10 @@ class MockBoxServer {
       'created_at': _clock().toUtc().toIso8601String(),
       'updated_at': _clock().toUtc().toIso8601String(),
       'version': 0,
+      // 后端 2026-11-27 回执：通用 jobs 同步返回所属项目的待确认数，并显式
+      // 给出 pending_cancellation=false。缺了它任务页的「N 张还没定」永远是空。
+      'pending_review_count': (project?['pending_review_count'] as num?)?.toInt() ?? 0,
+      'pending_cancellation': false,
     };
     _jobs[id] = job;
     // 推进器接管所有进 _jobs 表的任务（import/analysis/sync 与 legacy
@@ -2484,6 +2508,24 @@ class MockBoxServer {
     final project = _createdProjects[id];
     if (project == null) return;
     project.addAll(_photoSummaryCounts());
+  }
+
+  /// 让已存在任务的 `pending_review_count` 跟上最新的人工审阅状态。
+  ///
+  /// 真实盒子按「所属项目当前状态」计算该字段（P4），不是任务创建时的快照；
+  /// 模拟盒子如果不刷新，演示里审完照片回到任务页仍然是旧数字。
+  void _refreshJobPendingCounts() {
+    for (final job in _jobs.values) {
+      final projectId = job['source_project_id']?.toString();
+      if (projectId == null || projectId.isEmpty) continue;
+      final project = _createdProjects[projectId] ?? (projectId == 'mock-batch-current' ? _currentBatch() : null);
+      if (project == null) continue;
+      final pending = (project['pending_review_count'] as num?)?.toInt() ?? 0;
+      if (job['pending_review_count'] == pending) continue;
+      job
+        ..['pending_review_count'] = pending
+        ..['updated_at'] = _clock().toUtc().toIso8601String();
+    }
   }
 
   Map<String, dynamic> _photoSummaryCounts() => {
@@ -2811,8 +2853,14 @@ class MockBoxServer {
     if (_currentCreatedProjectId != null) _advanceProjectVersion(_currentCreatedProjectId!);
     photo['keep_state'] = updated['keep_state'] ?? photo['keep_state'];
     photo['user_tags'] = updated['user_tags'] ?? photo['user_tags'];
+    // 真实后端的文件摘要会带人工鸟种；模拟盒子同步一份，否则审完再回相册
+    // 列表会看不到刚选的人工鸟种。
+    photo['user_species_id'] = updated['user_species_id'];
+    photo['user_species'] = updated['user_species'];
+    photo['species_source'] = _speciesSourceFor(updated, photo);
     photo['version'] = version;
     _syncCreatedProjectCounts();
+    _refreshJobPendingCounts();
     final history = _history.putIfAbsent(fileId, () => []);
     history.add({
       'version': version,
@@ -2889,6 +2937,7 @@ class MockBoxServer {
       succeeded.add(id);
     }
     _syncCreatedProjectCounts();
+    _refreshJobPendingCounts();
     if (succeeded.isNotEmpty) _advanceProjectVersion(projectId);
     await _json(request, HttpStatus.ok, {
       'succeeded_ids': succeeded,
@@ -3437,6 +3486,14 @@ class MockBoxServer {
                   'english_name': species[variant].$3,
                   'confidence': double.parse(confidence.toStringAsFixed(2)),
                 },
+                // 每三张给一个第二候选，真机上才看得到「也可能是它」那块。
+                if (zeroBasedIndex % 3 == 0)
+                  {
+                    'species_id': species[(variant + 1) % species.length].$1,
+                    'name': species[(variant + 1) % species.length].$2,
+                    'english_name': species[(variant + 1) % species.length].$3,
+                    'confidence': double.parse((confidence - .18).clamp(.2, .95).toStringAsFixed(2)),
+                  },
               ],
         'low_confidence': analysisState == 'low_confidence' || confidence < .7,
         'model_version': 'bird-demo-1.0',
@@ -3456,6 +3513,9 @@ class MockBoxServer {
       'user_tags': [if (variant == 0) '翠鸟', '湿地'],
       'captured_at': capturedAt.toIso8601String(),
       'version': 1,
+      // P6：鸟种来源。模拟盒子不再把 AI 首选写进人工字段，文件摘要明确
+      // 说明当前鸟种只是 AI 候选，App 才能显示「AI 建议」和候选二选一。
+      'species_source': noCandidate ? 'none' : 'ai',
     };
   }
 
@@ -3515,17 +3575,28 @@ class MockBoxServer {
       return {'file_id': photo['file_id'], 'keep_state': photo['keep_state'], 'user_score': null, 'user_species_id': null, 'user_species': null, 'user_tags': photo['user_tags'], 'updated_at': null, 'version': photo['version'] ?? 0};
     }
     final candidates = ((photo['recognition'] as Map)['species_topn'] as List? ?? const []);
-    final candidate = candidates.isEmpty ? null : Map<String, dynamic>.from(candidates.first as Map);
     return {
       'file_id': photo['file_id'],
       'keep_state': photo['keep_state'],
       'user_score': (photo['rating'] as Map)['total_score'],
-      'user_species_id': candidate?['species_id'],
-      'user_species': candidate?['name'],
+      // P6：AI 第一候选只留在 recognition 里，初始人工鸟种为空。以前这里把
+      // AI 结果写进 user_species_id，App 只能把它当「人工已确认」，候选二也
+      // 因此永远看不到。
+      'user_species_id': null,
+      'user_species': null,
+      'species_source': candidates.isEmpty ? 'none' : 'ai',
       'user_tags': photo['user_tags'],
       'updated_at': '2026-07-16T08:00:00Z',
       'version': photo['version'] ?? 1,
     };
+  }
+
+  /// 按最新决定推导鸟种来源：有人工鸟种就是 human，否则看 AI 候选。
+  String _speciesSourceFor(Map<String, dynamic> decision, Map<String, dynamic> photo) {
+    final hasHuman = decision['user_species']?.toString().trim().isNotEmpty == true || decision['user_species_id']?.toString().trim().isNotEmpty == true;
+    if (hasHuman) return 'human';
+    final candidates = (photo['recognition'] is Map ? (photo['recognition'] as Map)['species_topn'] : null) as List? ?? const [];
+    return candidates.isEmpty ? 'none' : 'ai';
   }
 
   List<Map<String, dynamic>> _speciesSearch(String? query) {

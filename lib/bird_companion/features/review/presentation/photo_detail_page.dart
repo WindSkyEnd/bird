@@ -563,7 +563,7 @@ class _RecognitionSummary extends StatelessWidget {
         : summary.recognition?.candidates ?? const <SpeciesCandidate>[];
     final candidate = candidates.firstOrNull;
     final alternate = candidates.length > 1 ? candidates[1] : null;
-    final hasManual = species.isNotEmpty || detail.decision?.userSpeciesId?.isNotEmpty == true;
+    final hasManual = species.isNotEmpty || summary.hasManualSpecies;
     final confidence = candidate?.confidence;
     final score = summary.rating?.totalScore;
     final clarity = switch (summary.clarityState) {
