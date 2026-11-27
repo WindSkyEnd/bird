@@ -35,6 +35,9 @@ class FakeCopyEnvironment with SyntheticCopyPlan implements CopyRepository {
   String sourceId = 'source', bindingToken = 'binding-1';
   bool verifiedReadOnly = true;
   Duration previewLifetime = const Duration(minutes: 10);
+
+  /// 后端 P1 的 `pending_review_count`；null 表示旧服务没有该字段。
+  int? pendingReviewCount;
   Future<CopyDeviceList> Function()? readDevices;
   Future<SourceBinding> Function()? readSource;
   Future<CopyPreview> Function(CopyRequestDraft)? makePreview;
@@ -64,6 +67,7 @@ class FakeCopyEnvironment with SyntheticCopyPlan implements CopyRepository {
     conflictCount: 0,
     targetFreeBytes: 1000000,
     safetyReserveBytes: 100,
+    pendingReviewCount: pendingReviewCount,
   );
 
   @override
