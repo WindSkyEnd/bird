@@ -19,6 +19,7 @@ abstract final class JobStatusViewAdapter {
     'copying',
     'verifying',
     'exporting_xmp',
+    'finalizing',
     'completed',
   };
 
@@ -68,6 +69,8 @@ abstract final class JobStatusViewAdapter {
       finishedAt: job.finishedAt,
       updatedAt: job.updatedAt,
       photoPreparation: job.isPhotoPreparation,
+      pendingReviewCount: job.pendingReviewCount,
+      pendingCancellation: job.pendingCancellation,
       availableActions: _actions(job),
     );
   }
