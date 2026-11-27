@@ -410,23 +410,33 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
     if (_pendingReviewDialogOpen || !mounted) return;
     _pendingReviewDialogOpen = true;
     _syncVisibility();
+    // 没有批次号就没有「未标记」相册可去，这时只保留「仍然复制」一条路。
+    final canReview = widget.batchId?.trim().isNotEmpty == true;
     final choice = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         key: const Key('copy-pending-review-prompt'),
         title: Text('${prompt.count} 个文件还没定'),
-        content: const Text('这些文件还没人工确认。现在复制会把它们一起带上，复制后仍可以在相册里补确认。'),
+        content: Text(canReview ? '这些文件还没人工确认。现在复制会把它们一起带上，复制后仍可以在相册里补确认。' : '这些文件还没人工确认。现在复制会把它们一起带上。'),
         actions: [
-          TextButton(
-            key: const Key('copy-pending-review-keep-copying'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('仍然复制当前范围'),
-          ),
-          FilledButton(
-            key: const Key('copy-pending-review-go-review'),
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('先去确认'),
-          ),
+          if (canReview)
+            TextButton(
+              key: const Key('copy-pending-review-keep-copying'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('仍然复制当前范围'),
+            )
+          else
+            FilledButton(
+              key: const Key('copy-pending-review-keep-copying'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('仍然复制当前范围'),
+            ),
+          if (canReview)
+            FilledButton(
+              key: const Key('copy-pending-review-go-review'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('先去确认'),
+            ),
         ],
       ),
     );
