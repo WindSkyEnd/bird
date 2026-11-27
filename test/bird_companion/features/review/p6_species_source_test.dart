@@ -1,4 +1,6 @@
 import 'package:aves/bird_companion/core/models/photo_models.dart';
+import 'package:aves/bird_companion/core/models/review_models.dart';
+import 'package:aves/bird_companion/features/review/data/review_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 后端 2026-11-27 回执 P6：species_source 区分人工与 AI。
@@ -46,5 +48,26 @@ void main() {
     final json = summary(const {'species_source': 'human', 'user_species': '白鹭'}).toJson();
     expect(json['species_source'], 'human');
     expect(PhotoSummary.fromJson(json).speciesSource, 'human');
+  });
+
+  test('保存人工鸟种后缓存合并把来源改成 human', () {
+    final merged = mergeReviewDecisionIntoPhotoJson(
+      summary(const {}).toJson(),
+      const UserDecision(fileId: 'file-1', keepState: KeepState.keep, userSpeciesId: 'little-egret', userSpecies: '白鹭'),
+    );
+    final photo = PhotoSummary.fromJson(merged);
+    expect(photo.speciesSource, 'human');
+    expect(photo.hasManualSpecies, true);
+  });
+
+  test('清掉人工鸟种后缓存合并回到 AI 候选', () {
+    final merged = mergeReviewDecisionIntoPhotoJson(
+      summary(const {'species_source': 'human', 'user_species': '白鹭'}).toJson(),
+      const UserDecision(fileId: 'file-1', keepState: KeepState.pending),
+    );
+    final photo = PhotoSummary.fromJson(merged);
+    expect(photo.speciesSource, 'ai');
+    expect(photo.hasManualSpecies, false);
+    expect(photo.displaySpecies, '普通翠鸟');
   });
 }
