@@ -118,7 +118,7 @@ class _StorageCachePageState extends State<StorageCachePage> {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        BirdSettingsCard(
+        const BirdSettingsCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

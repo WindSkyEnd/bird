@@ -1,0 +1,36 @@
+{
+  "reason": "Mixed Flutter console output was inspected as single-document JSON",
+  "renamed_logs": 15,
+  "log_content_byte_mismatches": 0,
+  "staged_old_jsonl_paths": 0,
+  "dart_analysis": "no_issues_found",
+  "native_tests": 29.0,
+  "native_failures": 0.0,
+  "portable_document_links": 62,
+  "ide_commit_check": "pending_user_refresh_after_java_warning_fixes",
+  "commit_created": false,
+  "push_performed": false,
+  "missing_document_targets": 0,
+  "source_style_fixes": [
+    "unused import removed",
+    "const hints fixed"
+  ],
+  "staged_whitespace_check": "passed",
+  "staged_log_byte_mismatches": 0,
+  "fixed_java_inspection_warnings": 8,
+  "java_warning_fixes": [
+    "replace explicit anonymous map type arguments",
+    "candidate snapshot Optional.get replaced with assertion failure",
+    "permission snapshot Optional.get replaced with assertion failure",
+    "link snapshot Optional.get replaced with assertion failure",
+    "NonNull error code override annotation",
+    "location-disabled method expressed without inverted calls",
+    "redundant non-null array check removed",
+    "constant network-lost reason removed from helper parameters"
+  ],
+  "native_test_log": "java-warnings-native-test.txt",
+  "android_test_source_compile": "passed",
+  "android_test_executed_on_device": false,
+  "current_source_files": 44,
+  "current_source_hashes": "source-files.json"
+}

@@ -1,2 +1,5 @@
 # Preserve original evidence bytes across Windows/Linux checkouts for SHA checks.
 docs/implementation/ble22-evidence/handoff-samples/** -text whitespace=cr-at-eol
+# Preserve F28 mixed console evidence byte-for-byte across checkouts.
+outputs/f28/**/*.txt whitespace=-blank-at-eof,-blank-at-eol,cr-at-eol
+outputs/f28/**/*.jsonl.txt -text whitespace=cr-at-eol

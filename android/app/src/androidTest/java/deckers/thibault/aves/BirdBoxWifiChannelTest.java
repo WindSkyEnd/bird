@@ -38,8 +38,7 @@ public final class BirdBoxWifiChannelTest {
     public void networkLostEventCarriesOnlyRoutingMetadata() {
         final Map<String, Object> event = BirdBoxWifiChannel.networkLostEvent(
                 "18446744073709551615",
-                "BirdBox-1234",
-                "network_lost"
+                "BirdBox-1234"
         );
 
         assertEquals("lost", event.get("type"));
@@ -52,6 +51,6 @@ public final class BirdBoxWifiChannelTest {
 
     @Test
     public void networkLostEventNormalizesMissingSsid() {
-        assertEquals("", BirdBoxWifiChannel.networkLostEvent("1", null, "network_lost").get("ssid"));
+        assertEquals("", BirdBoxWifiChannel.networkLostEvent("1", null).get("ssid"));
     }
 }

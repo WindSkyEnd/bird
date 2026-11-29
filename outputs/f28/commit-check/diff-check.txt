@@ -1,0 +1,16 @@
+warning: in the working copy of 'doc/任务/项目4_1128联调反馈分析与实施方案_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_1128返修实施批次与验收清单_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_F28-B0_基线与接口核查记录_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_F28-B1_业务恢复与模式接续实施记录_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_F28-B2_原生入网与系统确认实施记录_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_F28-B3_网络设置与停止闭环实施记录_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_F28-B4_离线审阅与项目版本队列实施记录_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'doc/任务/项目4_后续开发交接清单_B5至B8与待验事项_2026-11-29.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/bird_companion/core/diagnostics/phone_diagnostic_recorder.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/bird_companion/features/connection/data/direct_ap_connection_coordinator.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/bird_companion/features/connection/presentation/provisioning_cubit.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/connection_1023_storage_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/f25_b3_ble_entry_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/n10_foreground_recovery_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/gallery/n14_project_batch_review_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/review/review_decision_change_event_test.dart', LF will be replaced by CRLF the next time Git touches it

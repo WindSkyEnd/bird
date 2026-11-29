@@ -1,0 +1,178 @@
+[
+  {
+    "file": "android/app/src/androidTest/java/deckers/thibault/aves/BirdBoxWifiChannelTest.java",
+    "sha256": "9a3418605369cf17909dc365ac38c87cce13501ca5ae722be57ea66696af40bb"
+  },
+  {
+    "file": "android/app/src/main/java/deckers/thibault/aves/BirdBoxWifiChannel.java",
+    "sha256": "56e6804058c48ee5a21e51553abdd92edcbc154a10a58c78041730a6f74495fc"
+  },
+  {
+    "file": "android/app/src/test/java/deckers/thibault/aves/BirdBoxWifiRequestTest.java",
+    "sha256": "5b0f978ff5edd2ca4e4040a24d10c2aa6d31d3821ed886e73beb5abcee5e78c5"
+  },
+  {
+    "file": "lib/bird_companion/app/app_dependencies.dart",
+    "sha256": "72bdac6a0d93ed0015f6974dfe97bef9cd8436a06c69453080cf38689a6c18f8"
+  },
+  {
+    "file": "lib/bird_companion/app/app_shell.dart",
+    "sha256": "11f887ee22e77782460b14bbe959df3b06596e7e72ade2a79c3df96464fa1bbe"
+  },
+  {
+    "file": "lib/bird_companion/core/diagnostics/phone_diagnostic_recorder.dart",
+    "sha256": "1f0e4f5e128e274bab1ad2421745549817e7a4b116ea493957047e9aec051322"
+  },
+  {
+    "file": "lib/bird_companion/core/session/device_session_cubit.dart",
+    "sha256": "e7f8c0e6d44aa73fd8e7c0c5d499e9e4ee35f7165136f0101d1127acdd5808fb"
+  },
+  {
+    "file": "lib/bird_companion/core/storage/pending_operation_store.dart",
+    "sha256": "832cb1be5ee4d1864cad754444231e04b7591f381c478860c5815f63a63f3018"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/bird_sync_service.dart",
+    "sha256": "35d8094d0cdbe6c4a473e46b25ea15cb36bb94186378cff9e5a308ebeb08f932"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/pending_operation.dart",
+    "sha256": "dbbad94800547d1ae3d66428090b7668f18f72d20d38c87fc7e172d94e02d728"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/sync_coordinator.dart",
+    "sha256": "e78fcbabb9b3af69cdfe03b11da82fc3cceedf9b23cd89987cdf0564375a3190"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/connection_attempt_recorder.dart",
+    "sha256": "47c5a78182d25e149098d6fb0cdf8fe9955e17669e78ff44a911aaf5048262b9"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/connection_repository_impl.dart",
+    "sha256": "06e16a9a64cfbb227b0ee51ed117443d2503f904ce8cc6da47c388a6c9c1d7a3"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/direct_ap_connection_coordinator.dart",
+    "sha256": "f64062c92cc2af2d650015c4ba324b05928645e3afc5ee1637e400d502a35ec4"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/platform/birdbox_wifi_platform.dart",
+    "sha256": "d224a46942fffbede38cdadf09c8e03f2c58b9aced9f7059dde1e55c199615b9"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/provisioning_repository_impl.dart",
+    "sha256": "382856987c13a4dfb3c15c965b04e1d60aed34aef38b0c280192d58fbbc4780e"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/domain/provisioning_repository.dart",
+    "sha256": "ffeac2afe7aabf6cab233b44bf26360144ab614e823a66cc293cb739050548ea"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/connection_page.dart",
+    "sha256": "2aa6576b8bdf222b967131f614bf61adfa2550437439139a98bf103ddf5ce1d3"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/direct_ap_handoff_cubit.dart",
+    "sha256": "889a5369585f9b9b07ff7a944db34a745da6fce28273fe30d626c57363e5be2c"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/network_provisioning_cubit.dart",
+    "sha256": "8606f0ce192d5ebd3e0d389863021a8b6924cb28bf9f1df3aab9bc39070bb7de"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/pages/direct_ap_handoff_panel.dart",
+    "sha256": "c6e6076419838efbb9a84b240f05c95f2ed5fed3d5040a853a94f68f3d267b5f"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/pages/network_provisioning_page.dart",
+    "sha256": "517c500af3e3cdb60ef7f27ee8e4f3f244d265755f9b0713ff6ad889610fe5ba"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/provisioning_cubit.dart",
+    "sha256": "7abf517c118d9b09c58af5304c021885f580d21aa871345adf37b8d3b1f1dd9e"
+  },
+  {
+    "file": "lib/bird_companion/features/gallery/data/photo_api.dart",
+    "sha256": "d506dc27900570882da3e22ecc7ba84c5b784fbbeaec9796f32f11bf76df8b2c"
+  },
+  {
+    "file": "lib/bird_companion/features/gallery/data/photo_repository_impl.dart",
+    "sha256": "054cb3009077e407a61607d1cb6acec17c5de0eeeb993d5e35944893479d06f0"
+  },
+  {
+    "file": "lib/bird_companion/features/review/data/review_api.dart",
+    "sha256": "4f730e8c92693a867e367c40cfaf6556185fee241e3a32f9d57702433ed754ec"
+  },
+  {
+    "file": "lib/bird_companion/features/review/data/review_repository_impl.dart",
+    "sha256": "523e77d48496261d5e786c596056ac0cbf98c8c1415dc625b07cffd9f6f0d831"
+  },
+  {
+    "file": "lib/bird_companion/features/settings/presentation/pages/device_information_pages.dart",
+    "sha256": "699e70347e1c91b21898a12ee57f11a07accbb479579a737b2d620ddf20544b4"
+  },
+  {
+    "file": "lib/bird_companion/features/settings/presentation/pages/network_settings_page.dart",
+    "sha256": "aaf6cc98ac584ad7c4adc52669576772f291be2607c4dfd27d220f8784c58029"
+  },
+  {
+    "file": "test/bird_companion/core/f28_b4_project_queue_test.dart",
+    "sha256": "c10ed5822efebb425b71659eb1f63cc5ae045526e60933b2446d0b2d1dda3e79"
+  },
+  {
+    "file": "test/bird_companion/core/offline_sync_test.dart",
+    "sha256": "302c56e9126d15093a8de2ac12d1cfd67392302258a4f7ba8fb270fa73e1b7d2"
+  },
+  {
+    "file": "test/bird_companion/features/connection/connection_1023_storage_test.dart",
+    "sha256": "08ebe025ee5825f4202d3fe8957f557cc3827dbcf39f4fee6d1f7a1989a1d90a"
+  },
+  {
+    "file": "test/bird_companion/features/connection/direct_ap_handoff_test.dart",
+    "sha256": "17b8c996c67ea07f4f2af4ace00db8451ba6bf69c12a7bee4a529b9d529aad51"
+  },
+  {
+    "file": "test/bird_companion/features/connection/f25_b3_ble_entry_test.dart",
+    "sha256": "c5c62d2edd96de4593de6720886a43ff5589e50a179636b981bb4f4a71047ed5"
+  },
+  {
+    "file": "test/bird_companion/features/connection/f28_b2_network_recovery_test.dart",
+    "sha256": "e68646a3d9550ce78425cd8746e91b606e8337aeb43dc6c460d00695c0385b4e"
+  },
+  {
+    "file": "test/bird_companion/features/connection/f28_b3_network_status_test.dart",
+    "sha256": "c017662aecf65dd16fd3f955f8e783aaabb660d631b3c3329d81761d6ee91a8d"
+  },
+  {
+    "file": "test/bird_companion/features/connection/fakes/fake_birdbox_ble_data_source.dart",
+    "sha256": "4a41966a2beb62a67f96ab0b3dfee361bd05f26842ae9232c55b3ae38497f5e6"
+  },
+  {
+    "file": "test/bird_companion/features/connection/fakes/fake_birdbox_wifi_platform.dart",
+    "sha256": "242a55e76a3f3c89d7b4c0d47d48f80a0d23c47316e907a680f2420928f9e800"
+  },
+  {
+    "file": "test/bird_companion/features/connection/n10_foreground_recovery_test.dart",
+    "sha256": "4395795accffe8b36e9ec9d271b4c21bfb18687f847f8ee1580b89ae679085cb"
+  },
+  {
+    "file": "test/bird_companion/features/connection/network_operation_resume_test.dart",
+    "sha256": "09b8add5cd27d0eaee69542fc8abc114f1570bb6b2925ac6beea1f966828da50"
+  },
+  {
+    "file": "test/bird_companion/features/connection/provisioning_repository_a3_a4_test.dart",
+    "sha256": "a2f3f0ceaf57c1f2e260c594b26126a0fb3b01d36c5f1426cdc7777781568dec"
+  },
+  {
+    "file": "test/bird_companion/features/gallery/n14_project_batch_review_test.dart",
+    "sha256": "0d18193f17df5c90422d190e9f60fe9ec3718d2f495c7dfef4c582285162744e"
+  },
+  {
+    "file": "test/bird_companion/features/review/nov18_manual_species_test.dart",
+    "sha256": "f3591d00e3bc5c736a99277c16b28347e5d4ff1914481cdd2a77c1817ca952b9"
+  },
+  {
+    "file": "test/bird_companion/nov18_b4_navigation_test.dart",
+    "sha256": "7763590e3c1bb77586622a322afa89eb8d10f234e8a63774920314455a996e10"
+  }
+]

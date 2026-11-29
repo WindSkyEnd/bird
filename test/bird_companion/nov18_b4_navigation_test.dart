@@ -10,7 +10,6 @@ import 'package:aves/bird_companion/features/settings/presentation/bird_settings
 import 'package:aves/bird_companion/features/settings/presentation/pages/device_details_page.dart';
 import 'package:aves/bird_companion/features/settings/presentation/pages/network_diagnostics_page.dart';
 import 'package:aves/bird_companion/features/settings/presentation/settings_showcase_page.dart';
-import 'package:aves/bird_companion/features/settings/presentation/widgets/bird_settings_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -145,7 +144,7 @@ void main() {
   });
 
   testWidgets('网络诊断不再保留重复热点和切换入口', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: const NetworkDiagnosticsPage()));
+    await tester.pumpWidget(const MaterialApp(home: NetworkDiagnosticsPage()));
     expect(find.byKey(const Key('network-hotspot-details')), findsNothing);
     expect(find.text('切换网络'), findsNothing);
     expect(find.byKey(const Key('network-recheck')), findsOneWidget);

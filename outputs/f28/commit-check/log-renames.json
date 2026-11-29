@@ -1,0 +1,77 @@
+[
+  {
+    "old": "outputs/f28/B1/focused.jsonl",
+    "new": "outputs/f28/B1/focused.jsonl.txt",
+    "sha256": "0d766ec50630047777f4b9831839fcd3d6eeed5da65c58bf9cc03afdac9a1220"
+  },
+  {
+    "old": "outputs/f28/B1/regression-fixture-unreachable.jsonl",
+    "new": "outputs/f28/B1/regression-fixture-unreachable.jsonl.txt",
+    "sha256": "4804197864e2a1648d607c5643dd1fc7981d41ac3e209fd3b3387efea7afcab9"
+  },
+  {
+    "old": "outputs/f28/B1/regression.jsonl",
+    "new": "outputs/f28/B1/regression.jsonl.txt",
+    "sha256": "fb8a04ffe7225074306766691dcd7a0efc887c6da237c917f4923f13ab6667ac"
+  },
+  {
+    "old": "outputs/f28/B2/focused.jsonl",
+    "new": "outputs/f28/B2/focused.jsonl.txt",
+    "sha256": "dc432a2c521068e894769de7f4cdfe51cde577c1b4157f974b0349e2abec00be"
+  },
+  {
+    "old": "outputs/f28/B2/regression.jsonl",
+    "new": "outputs/f28/B2/regression.jsonl.txt",
+    "sha256": "032ce037ab6aa361a48d1cd687cf6e77e48d63fc3907e774d5aa4fde1dcb066a"
+  },
+  {
+    "old": "outputs/f28/B3/focused-before-test-fix.jsonl",
+    "new": "outputs/f28/B3/focused-before-test-fix.jsonl.txt",
+    "sha256": "2bf8b943b784cae229351017b3e84a22b8d2f3506f021288f4dc9eb3c1ac34b1"
+  },
+  {
+    "old": "outputs/f28/B3/focused.jsonl",
+    "new": "outputs/f28/B3/focused.jsonl.txt",
+    "sha256": "0649f089735e7534205c9e44ce5f5cbf6a78aa536a54145e4c4148980df2d5b3"
+  },
+  {
+    "old": "outputs/f28/B3/new-tests.jsonl",
+    "new": "outputs/f28/B3/new-tests.jsonl.txt",
+    "sha256": "ec6914a9b106050b1cf4b1aa017935ddea4613a6ca62ce0c51df793d53fa78ae"
+  },
+  {
+    "old": "outputs/f28/B3/regression-before-status-label.jsonl",
+    "new": "outputs/f28/B3/regression-before-status-label.jsonl.txt",
+    "sha256": "ebdcfa49845eb5c961da050dd6313c372f3ee6ebaa2f0c636a82edaba209985d"
+  },
+  {
+    "old": "outputs/f28/B3/regression.jsonl",
+    "new": "outputs/f28/B3/regression.jsonl.txt",
+    "sha256": "6dc22142a0932ce1f2842e4fe6835195b44534ad7959e20db5cff7fd081314ce"
+  },
+  {
+    "old": "outputs/f28/B4/focused.jsonl",
+    "new": "outputs/f28/B4/focused.jsonl.txt",
+    "sha256": "ec0c997d098e22a2db820b0de58e2ff8cf74f002e4c05d5a8313c0da176b6269"
+  },
+  {
+    "old": "outputs/f28/B4/initial.jsonl",
+    "new": "outputs/f28/B4/initial.jsonl.txt",
+    "sha256": "4a38d0757a36487decfff89de5a9c37c88bdff812ed089b5854a1fec172abfb1"
+  },
+  {
+    "old": "outputs/f28/B4/regression-before-conflict-projection-fix.jsonl",
+    "new": "outputs/f28/B4/regression-before-conflict-projection-fix.jsonl.txt",
+    "sha256": "febe18913fb70882fd6625f546ac93358c20f01b6c92ae2830abb2e237e04e3c"
+  },
+  {
+    "old": "outputs/f28/B4/regression-before-partial-receipt-final.jsonl",
+    "new": "outputs/f28/B4/regression-before-partial-receipt-final.jsonl.txt",
+    "sha256": "abe1f7f727d1ab9aed00e7ff45968abb0af61959b643f1b271a035b7a65a4080"
+  },
+  {
+    "old": "outputs/f28/B4/regression.jsonl",
+    "new": "outputs/f28/B4/regression.jsonl.txt",
+    "sha256": "bac1d51713df5041eb72acade90d9918a8d1e5e452c1fb05b8eb920f2d0513d0"
+  }
+]
