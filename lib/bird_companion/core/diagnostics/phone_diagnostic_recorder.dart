@@ -133,6 +133,23 @@ final class PhoneDiagnosticRecorder {
     'package_id',
     'identity_status',
     'ws_generation',
+    'request_generation',
+    'entry_point',
+    'active_mode',
+    'desired_mode',
+    'base_uri_present',
+    'disabled_reason',
+    'link_address_count',
+    'has_ipv4',
+    'security',
+    'target_hash',
+    'target_utf8_bytes',
+    'candidate_read_status',
+    'candidate_frequency_mhz',
+    'ssid_match',
+    'component',
+    'source',
+    'release_reason',
   };
 
   void record(Map<String, dynamic> event) {

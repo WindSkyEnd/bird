@@ -297,7 +297,9 @@ void main() {
         ),
       ),
     );
-    expect(find.textContaining('App 正在自动连接'), findsOneWidget);
+    expect(find.textContaining('连接目标：'), findsOneWidget);
+    expect(find.textContaining('选择同名热点'), findsOneWidget);
+    expect(find.textContaining('无需查找热点'), findsNothing);
     expect(find.text('打开 WLAN 设置'), findsNothing);
     expect(find.text('故障备用：打开 WLAN 设置'), findsNothing);
     expect(find.text('查看盒子热点密码'), findsNothing);

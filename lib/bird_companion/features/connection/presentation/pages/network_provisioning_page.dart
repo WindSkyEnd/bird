@@ -274,6 +274,33 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
               },
             )
           : switch (state.phase) {
+              NetworkProvisioningPhase.idle => ListView(
+                padding: const EdgeInsets.all(AppSpacing.pageHorizontal),
+                children: [
+                  const Icon(Icons.router_outlined, size: 64),
+                  const Text('当前没有进行中的网络操作', textAlign: TextAlign.center),
+                  if (state.observedMode != null)
+                    Text(switch (state.observedMode!) {
+                      ProvisioningNetworkMode.directAp => '盒子报告当前为直连模式，业务连接状态需另行验证。',
+                      ProvisioningNetworkMode.infrastructureSta => '盒子报告当前为 Wi-Fi 模式，业务连接状态需另行验证。',
+                      ProvisioningNetworkMode.none => '盒子当前没有建立网络连接。',
+                    }),
+                  const SizedBox(height: AppSpacing.md),
+                  if (cubit.canRetryNetworkStatus) ...[
+                    BirdButton(label: '选择 Wi-Fi 连接方式', onPressed: cubit.chooseWifiAfterStatus),
+                    BirdButton(label: '重新读取网络状态', onPressed: () => unawaited(cubit.retryNetworkStatus())),
+                  ],
+                  BirdButton(label: '返回连接方式', onPressed: widget.onBack),
+                ],
+              ),
+              NetworkProvisioningPhase.failure when cubit.canRetryNetworkStatus => ListView(
+                padding: const EdgeInsets.all(AppSpacing.pageHorizontal),
+                children: [
+                  const Text('网络状态尚未确认，请重新读取。当前业务连接保持原状。'),
+                  BirdButton(label: '重新读取网络状态', onPressed: () => unawaited(cubit.retryNetworkStatus())),
+                  BirdButton(label: '返回连接方式', onPressed: widget.onBack),
+                ],
+              ),
               NetworkProvisioningPhase.choosingWifiMethod => _WifiMethodView(
                 state: state,
                 readingPhoneWifi: false,
@@ -330,7 +357,7 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
               _ => _ProgressView(
                 icon: _phaseIcon(state.phase),
                 title: _phaseTitle(state.phase),
-                message: _operationMessage(state.operationState),
+                message: state.phase == NetworkProvisioningPhase.readingNetworkStatus ? '正在向盒子核对当前模式和已有操作；读取结束后即可继续。' : _operationMessage(state.operationState),
                 onCancel: state.canCancel ? () => unawaited(cubit.cancelActiveOperation()) : null,
               ),
             };
@@ -692,6 +719,7 @@ IconData _phaseIcon(NetworkProvisioningPhase phase) => switch (phase) {
 };
 
 String _phaseTitle(NetworkProvisioningPhase phase) => switch (phase) {
+  NetworkProvisioningPhase.readingNetworkStatus => '正在读取盒子网络状态',
   NetworkProvisioningPhase.startingDirectAp => '正在启动盒子直连',
   NetworkProvisioningPhase.stoppingDirectAp => '正在停止盒子直连',
   NetworkProvisioningPhase.configuringSta => '正在连接 Wi-Fi',

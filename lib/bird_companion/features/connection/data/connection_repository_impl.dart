@@ -159,9 +159,12 @@ class ConnectionRepositoryImpl implements ConnectionRepository {
     required String deviceId,
     required Uri baseUri,
     required NetworkMode networkMode,
-  }) async {
+    CancelToken? cancelToken,
+  }) => _persist(() async {
+    cancelToken?.throwIfCancellationRequested();
     final saved = await savedDevice();
     final recent = await recentDevices();
+    cancelToken?.throwIfCancellationRequested();
     DeviceConnection? previous = saved?.id == deviceId ? saved : null;
     if (previous == null) {
       for (final device in recent) {
@@ -188,11 +191,13 @@ class ConnectionRepositoryImpl implements ConnectionRepository {
       CacheSchemaMigrator.recentDevicesKey,
       nextRecent.map((item) => item.toJson()).toList(),
     );
+    cancelToken?.throwIfCancellationRequested();
     await _cache.write(
       CacheSchemaMigrator.activeDeviceKey,
       updated.toJson(),
     );
-  }
+    cancelToken?.throwIfCancellationRequested();
+  });
 
   @override
   Future<void> disconnect() => _api.disconnect();

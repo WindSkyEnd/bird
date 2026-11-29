@@ -1,0 +1,8 @@
+warning: in the working copy of 'lib/bird_companion/core/diagnostics/phone_diagnostic_recorder.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/bird_companion/features/connection/data/direct_ap_connection_coordinator.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/bird_companion/features/connection/presentation/provisioning_cubit.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/connection_1023_storage_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/f25_b3_ble_entry_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/connection/n10_foreground_recovery_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/gallery/n14_project_batch_review_test.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/bird_companion/features/review/review_decision_change_event_test.dart', LF will be replaced by CRLF the next time Git touches it

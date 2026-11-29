@@ -32,6 +32,276 @@ void main() {
   });
   tearDown(() => h.close());
 
+  test('B4 first transport failure blocks later project intents without freezing their versions', () async {
+    await h.single(ids.first); // keep -> keep still advances project CAS.
+    await h.photos.readProjectVersion(project);
+    h.offline();
+    await h.photos.reviewBatch(project, [ids[0]], 'keep');
+    await h.photos.reviewBatch(project, [ids[1]], 'keep');
+    final queued = h.pending.readAll();
+    h.online();
+    h.client.failBeforeApply = 1;
+    expect((await h.sync.synchronize()).syncedCount, 0);
+    expect(h.client.requests, hasLength(1));
+    expect(h.pending.read(queued[0].id)!.requestSent, true);
+    expect(h.pending.read(queued[1].id)!.requestSent, false);
+    expect(h.pending.read(queued[1].id)!.status, PendingOperationStatus.pending);
+    expect((await h.sync.synchronize()).syncedCount, 2);
+    expect(h.pending.readAll(), isEmpty);
+    expect(h.client.requests.map((request) => request.body['version']), [1, 1, 2]);
+    expect(h.client.requests.take(2).map((request) => request.key).toSet(), {queued[0].id});
+    expect((await h.reviews.detail(ids[1])).photo.summary.keepState, 'keep');
+  });
+
+  test('B4 cellular connectivity cannot send queued or new reviews while box business is unavailable', () async {
+    await h.photos.readProjectVersion(project);
+    h.businessConnected = false;
+    await h.photos.reviewBatch(project, [ids[0]], 'keep');
+    await h.photos.reviewBatch(project, [ids[1]], 'keep');
+    final detail = await h.reviews.detail(ids[2]);
+    expect(
+      (await h.reviews.save(
+        UserDecision(fileId: ids[2], keepState: KeepState.keep, version: detail.decision!.version),
+        projectId: project,
+      )).queued,
+      true,
+    );
+    expect((await h.sync.synchronize()).syncedCount, 0);
+    expect(h.client.requests, isEmpty);
+    expect(h.pending.readAll().every((op) => !op.requestSent), true);
+    h.businessConnected = true;
+    expect((await h.sync.synchronize()).syncedCount, 3);
+    expect(h.pending.readAll(), isEmpty);
+  });
+
+  test('B4 new online review waits behind an unknown result and keeps its unsent version mutable', () async {
+    h.client.loseResponse = true;
+    expect((await h.photos.reviewBatch(project, [ids[0]], 'keep')).queued, true);
+    final original = h.pending.readAll().single;
+    expect((await h.photos.reviewBatch(project, [ids[1]], 'discard')).queued, true);
+    final later = h.pending.readAll().last;
+    expect(h.client.requests, hasLength(1));
+    expect(later.requestSent, false);
+    await h.reopenApp();
+    expect((await h.sync.synchronize()).syncedCount, 2);
+    expect(h.client.requests.map((request) => request.key), [original.id, original.id, later.id]);
+    expect(h.client.requests[1].body, original.payload);
+    expect(h.pending.readAll(), isEmpty);
+  });
+
+  test('B4 a persisted receipt repairs dependent versions after a crash before advancing the queue', () async {
+    await h.photos.readProjectVersion(project);
+    h.offline();
+    await h.photos.reviewBatch(project, [ids[0]], 'keep');
+    await h.photos.reviewBatch(project, [ids[1]], 'discard');
+    final queued = h.pending.readAll();
+    h.online();
+    final response = await h.client.post('/api/v1/projects/$project/files/actions', data: queued.first.payload, idempotencyKey: queued.first.id);
+    await h.pending.save(queued.first.copyWith(requestSent: true, batchReceipt: response));
+    await h.reopenApp();
+    expect((await h.sync.synchronize()).syncedCount, 2);
+    expect(h.client.requests, hasLength(2));
+    expect(h.client.requests.last.body['version'], 1);
+    expect(h.pending.readAll(), isEmpty);
+  });
+
+  test('B4 a session-generation change during durable send preparation prevents the POST', () async {
+    var changed = false;
+    h.cache.beforeWrite = (key, value) async {
+      if (!changed && key == 'pending_operations:v2' && value is List && value.whereType<Map>().any((op) => op['request_sent'] == true)) {
+        changed = true;
+        h.client.setSession(accessToken: 'test-only-generation-change');
+      }
+    };
+    expect((await h.photos.reviewBatch(project, [ids[0]], 'keep')).queued, true);
+    expect(h.client.requests, isEmpty);
+    h.cache.beforeWrite = null;
+    expect((await h.sync.synchronize()).syncedCount, 1);
+  });
+
+  test('B4 an already sent later request never inherits another request project version', () async {
+    await h.photos.readProjectVersion(project);
+    h.offline();
+    await h.photos.reviewBatch(project, [ids[0]], 'keep');
+    await h.photos.reviewBatch(project, [ids[1]], 'keep');
+    final later = h.pending.readAll().last;
+    await h.pending.save(later.copyWith(requestSent: true));
+    h.online();
+    final result = await h.sync.synchronize();
+    expect(result.syncedCount, 1);
+    expect(result.conflictCount, 1);
+    expect(h.pending.read(later.id)!.payload, later.payload);
+    expect(h.client.requests.last.key, later.id);
+  });
+
+  test('B4 matching keep state does not prove the unknown batch request was applied', () async {
+    h.client.failBeforeApply = 1;
+    expect((await h.photos.reviewBatch(project, [ids[0]], 'keep')).queued, true);
+    final original = h.pending.readAll().single;
+    await h.single(ids[0]); // Another mutation produces the same visible state.
+    expect((await h.sync.synchronize()).conflictCount, 1);
+    expect(h.pending.read(original.id)!.payload, original.payload);
+    expect(h.pending.read(original.id)!.batchReceipt, isNull);
+  });
+
+  test('B4 single-review unknown request survives a later edit and restart with its exact body', () async {
+    final detail = await h.reviews.detail(ids[0]);
+    final originalDecision = UserDecision(fileId: ids[0], keepState: KeepState.keep, userTags: detail.userTags, version: detail.decision!.version);
+    h.client.loseDecisionResponse = true;
+    expect((await h.reviews.save(originalDecision, projectId: project)).queued, true);
+    final original = h.pending.readAll().single;
+    expect(original.delivery, PendingOperationDelivery.resultUnknown);
+    expect(
+      (await h.reviews.save(
+        UserDecision(fileId: ids[0], keepState: KeepState.discard, userTags: const ['later-draft'], version: detail.decision!.version),
+        projectId: project,
+      )).queued,
+      true,
+    );
+    final later = h.pending.readAll().last;
+    expect(h.pending.read(original.id)!.payload, original.payload);
+    expect(later.id, isNot(original.id));
+    expect(later.requestSent, false);
+    await h.reopenApp();
+    expect((await h.sync.synchronize()).syncedCount, 2);
+    expect(h.client.decisions.map((request) => request.key), [original.id, original.id, later.id]);
+    expect(h.client.decisions[0].body, h.client.decisions[1].body);
+    expect(h.client.decisions.last.body['version'], detail.decision!.version! + 1);
+    final finalDetail = await h.reviews.detail(ids[0]);
+    expect(finalDetail.photo.summary.keepState, 'discard');
+    expect(finalDetail.userTags, ['later-draft']);
+    expect(h.pending.readAll(), isEmpty);
+  });
+
+  test('B4 confirmed single review repairs cache after restart without another POST', () async {
+    final detail = await h.reviews.detail(ids[0]);
+    h.cache.beforeWrite = (key, value) async {
+      if (key.startsWith('album:detail:')) throw StateError('test cache write interrupted');
+    };
+    final receipt = await h.reviews.saveAuthoritative(
+      UserDecision(fileId: ids[0], keepState: KeepState.keep, version: detail.decision!.version),
+      projectId: project,
+    );
+    expect(receipt.result.queued, false);
+    expect(h.pending.readAll().single.delivery, PendingOperationDelivery.confirmed);
+    h.cache.beforeWrite = null;
+    await h.reopenApp();
+    expect((await h.sync.synchronize()).syncedCount, 1);
+    expect(h.client.decisions, hasLength(1));
+    expect(h.pending.readAll(), isEmpty);
+    h.offline();
+    expect((await h.reviews.detail(ids[0])).photo.summary.keepState, 'keep');
+  });
+
+  test('B4 offline single and batch intents share project order with distinct CAS scopes', () async {
+    await h.photos.readProjectVersion(project);
+    final detail = await h.reviews.detail(ids[0]);
+    h.offline();
+    await h.photos.reviewBatch(project, [ids[0]], 'keep');
+    expect(
+      (await h.reviews.save(
+        UserDecision(fileId: ids[0], keepState: KeepState.discard, version: detail.decision!.version),
+        projectId: project,
+      )).queued,
+      true,
+    );
+    await h.photos.reviewBatch(project, [ids[1]], 'keep');
+    h.online();
+    expect((await h.sync.synchronize()).syncedCount, 3);
+    expect(h.pending.readAll(), isEmpty);
+    expect(h.client.requests.map((request) => request.body['version']), [0, 2]);
+    expect(h.client.decisions.single.body['version'], 2);
+    expect((await h.reviews.detail(ids[0])).photo.summary.keepState, 'discard');
+  });
+
+  test('B4 an external project change during a single review prevents automatic project rebasing', () async {
+    await h.photos.readProjectVersion(project);
+    final detail = await h.reviews.detail(ids[0]);
+    h.offline();
+    await h.reviews.save(
+      UserDecision(fileId: ids[0], keepState: KeepState.keep, version: detail.decision!.version),
+      projectId: project,
+    );
+    await h.photos.reviewBatch(project, [ids[1]], 'keep');
+    h.online();
+    h.client.beforeDecision = () => h.single(ids[2]);
+    final result = await h.sync.synchronize();
+    expect(result.syncedCount, 1);
+    expect(result.conflictCount, 1);
+    expect(h.client.requests.single.body['version'], 0);
+  });
+
+  test('B4 partial success repairs acknowledged photos without re-POSTing or dropping failed IDs', () async {
+    await h.photos.page(project, const PhotoQuery());
+    h.client.failDetails = true;
+    final outcome = await h.photos.reviewBatch(project, [ids[0], 'missing-photo'], 'keep');
+    expect(outcome.succeededIds, [ids[0]]);
+    final partial = h.pending.readAll().single;
+    expect(partial.status, PendingOperationStatus.conflict);
+    expect(partial.receiptApplied, false);
+    h.client.failDetails = false;
+    await h.reopenApp();
+    expect((await h.sync.synchronize()).conflictCount, 1);
+    final repaired = h.pending.read(partial.id)!;
+    expect(repaired.receiptApplied, true);
+    expect(repaired.remainingFileIds, ['missing-photo']);
+    expect(h.client.requests, hasLength(1));
+    h.offline();
+    expect((await h.reviews.detail(ids[0])).photo.summary.keepState, 'keep');
+  });
+
+  test('B4 mutable caller tags cannot change the body after durable send preparation', () async {
+    final detail = await h.reviews.detail(ids[0]);
+    final tags = ['original'];
+    h.client.beforeDecision = () async {
+      tags.add('late-change');
+    };
+    await h.reviews.save(
+      UserDecision(fileId: ids[0], keepState: KeepState.keep, userTags: tags, version: detail.decision!.version),
+      projectId: project,
+    );
+    expect(h.client.decisions.single.body['user_tags'], ['original']);
+    expect((await h.reviews.detail(ids[0])).userTags, ['original']);
+    expect(tags, ['original', 'late-change']);
+  });
+
+  test('B4 automatic replay retains its intent when journal writes temporarily fail', () async {
+    var journalUnavailable = false;
+    h.cache.beforeWrite = (key, value) async {
+      if (key != 'pending_operations:v2') return;
+      if (value is List && value.whereType<Map>().any((item) => item['request_sent'] == true)) journalUnavailable = true;
+      if (journalUnavailable) throw StateError('test journal unavailable');
+    };
+    h.sync.start();
+    final operation = PendingOperation(
+      id: 'automatic-journal-test',
+      type: PendingOperationType.batchReview,
+      payload: {
+        'file_ids': [ids[0]],
+        'operation': 'keep',
+        'value': null,
+        'version': 0,
+      },
+      createdAt: DateTime.now(),
+      version: 0,
+      deviceId: h.device,
+      projectId: project,
+      schemaVersion: 2,
+      versionScope: 'project',
+    );
+    await h.pending.save(operation);
+    for (var i = 0; i < 20 && !journalUnavailable; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(journalUnavailable, true);
+    expect(h.pending.read(operation.id)!.payload, operation.payload);
+    expect(h.client.requests, isEmpty);
+    h.cache.beforeWrite = null;
+    expect((await h.sync.synchronize()).syncedCount, 1);
+    expect(h.client.requests.single.key, operation.id);
+  });
+
   test('mixed photo versions submit one project CAS and cache each real photo version', () async {
     await h.single('photo-0002');
     for (var i = 0; i < 3; i++) {
@@ -353,6 +623,7 @@ class _Harness {
   final cache = _Cache();
   final network = _Network();
   String device = 'box-a';
+  bool businessConnected = true;
   late PendingOperationStore pending;
   late PhotoRepositoryImpl photos;
   late ReviewRepositoryImpl reviews;
@@ -365,9 +636,9 @@ class _Harness {
 
   void _assemble() {
     pending = PendingOperationStore(cache);
-    reviews = ReviewRepositoryImpl(ReviewApi(client), network, pending, cache, () => device, () => device);
-    photos = PhotoRepositoryImpl(PhotoApi(client), network, pending, cache, () => device, () => device, reviews.invalidateBatchVersions);
-    sync = BirdSyncService(network, SyncCoordinator(pending), client, null, () => device, null, null, photos.replayBatchReview, photos.acceptRemoteBatch);
+    reviews = ReviewRepositoryImpl(ReviewApi(client), network, pending, cache, () => device, () => device, null, () => businessConnected);
+    photos = PhotoRepositoryImpl(PhotoApi(client), network, pending, cache, () => device, () => device, reviews.invalidateBatchVersions, () => businessConnected);
+    sync = BirdSyncService(network, SyncCoordinator(pending), client, null, () => device, null, null, photos.replayBatchReview, photos.acceptRemoteBatch, () => businessConnected, reviews.replayReview);
   }
 
   Future<void> reopenApp() async {
@@ -377,11 +648,13 @@ class _Harness {
   }
 
   void offline() {
+    businessConnected = false;
     network.online = false;
     client.offline = true;
   }
 
   void online() {
+    businessConnected = true;
     network.online = true;
     client.offline = false;
   }
@@ -408,6 +681,10 @@ class _Network extends ConnectivityMonitor {
 }
 
 class _Client extends ApiClient {
+  int failBeforeApply = 0;
+  bool loseDecisionResponse = false;
+  Future<void> Function()? beforeDecision;
+  final decisions = <({Map<String, dynamic> body, String? key})>[];
   bool offline = false, loseResponse = false, stripProjectVersion = false, stripBatchVersion = false, failDetails = false;
   Future<void> Function()? beforeBatch;
   void Function()? afterProjectRead;
@@ -432,8 +709,23 @@ class _Client extends ApiClient {
   @override
   Future<Map<String, dynamic>> post(String path, {Object? data, String? idempotencyKey, Map<String, String>? headers}) async {
     if (offline) throw const ApiException(message: 'test offline', retryable: true);
-    if (!path.endsWith('/files/actions')) return super.post(path, data: data, idempotencyKey: idempotencyKey, headers: headers);
+    if (!path.endsWith('/files/actions')) {
+      if (path.endsWith('/decision')) decisions.add((body: Map<String, dynamic>.from(jsonDecode(jsonEncode(data)) as Map), key: idempotencyKey));
+      final before = beforeDecision;
+      beforeDecision = null;
+      await before?.call();
+      final response = await super.post(path, data: data, idempotencyKey: idempotencyKey, headers: headers);
+      if (path.endsWith('/decision') && loseDecisionResponse) {
+        loseDecisionResponse = false;
+        throw const ApiException(message: 'test decision response lost', retryable: true);
+      }
+      return response;
+    }
     requests.add((body: Map<String, dynamic>.from(jsonDecode(jsonEncode(data)) as Map), key: idempotencyKey));
+    if (failBeforeApply > 0) {
+      failBeforeApply--;
+      throw const ApiException(message: 'test transport lost before applying', code: 'NETWORK_UNREACHABLE', retryable: true);
+    }
     final before = beforeBatch;
     beforeBatch = null;
     await before?.call();

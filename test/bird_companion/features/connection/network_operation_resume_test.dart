@@ -243,7 +243,7 @@ final class _Harness {
       credentialStore: credentials,
       healthApi: HealthApi(client),
       pairingApi: PairingApi(client),
-      rememberDynamicAddress: (deviceId, uri, mode) async {
+      rememberDynamicAddress: (deviceId, uri, mode, {cancelToken}) async {
         harness.rememberedBaseUri = uri;
         harness.rememberedMode = mode;
       },

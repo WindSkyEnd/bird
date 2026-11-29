@@ -5,6 +5,7 @@ import 'package:aves/bird_companion/core/network/api_client.dart';
 import 'package:aves/bird_companion/core/network/connectivity_monitor.dart';
 import 'package:aves/bird_companion/core/storage/local_cache.dart';
 import 'package:aves/bird_companion/core/storage/pending_operation_store.dart';
+import 'package:aves/bird_companion/core/sync/sync_coordinator.dart';
 import 'package:aves/bird_companion/features/review/data/review_api.dart';
 import 'package:aves/bird_companion/features/review/data/review_repository_impl.dart';
 import 'package:aves/bird_companion/features/review/domain/review_repository.dart';
@@ -93,7 +94,7 @@ void main() {
     expect(changes.last.queued, isFalse);
   });
 
-  test('online save publishes with the device identity captured before the request', () async {
+  test('losing device identity before the project lock prevents online save and publication', () async {
     final bus = AppDataChangeBus();
     final pending = PendingOperationStore.memory();
     var activeDeviceReads = 0;
@@ -112,21 +113,22 @@ void main() {
     addTearDown(bus.dispose);
     addTearDown(pending.dispose);
 
-    await repository.saveAuthoritative(
-      const UserDecision(
-        fileId: 'photo-1',
-        keepState: KeepState.keep,
-        version: 1,
+    await expectLater(
+      repository.saveAuthoritative(
+        const UserDecision(
+          fileId: 'photo-1',
+          keepState: KeepState.keep,
+          version: 1,
+        ),
+        projectId: 'project-1',
       ),
-      projectId: 'project-1',
+      throwsA(isA<SyncDeferred>()),
     );
     await Future<void>.delayed(Duration.zero);
 
-    // One read captures the request identity and one best-effort read scopes
-    // stale-queue cleanup. Publishing must not perform a third, lossy read.
     expect(activeDeviceReads, 2);
-    expect(changes, hasLength(1));
-    expect(changes.single.deviceId, 'box-1');
+    expect(changes, isEmpty);
+    expect(pending.readAll(), isEmpty);
   });
 }
 

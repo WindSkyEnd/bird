@@ -1,0 +1,47 @@
+{
+  "batch": "F28-B4",
+  "head": "43998f925d7a5d619408475498b427bacdc1918b",
+  "input": "F28-B3 working tree",
+  "generated_at_utc": "2026-11-29T12:42:20.5507835Z",
+  "dart": {
+    "regression": {
+      "success": true,
+      "passed": 1092,
+      "failed": 0,
+      "skipped": 2,
+      "skip_names": [
+        "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure"
+      ]
+    },
+    "focused": {
+      "success": true,
+      "passed": 163,
+      "failed": 0,
+      "skipped": 0,
+      "skip_names": []
+    }
+  },
+  "validation_order": "Expanded regression passed; added background journal-write error guard and one test; final focused run covers final source.",
+  "files_changed_after_expanded_regression": [
+    "lib/bird_companion/core/sync/bird_sync_service.dart",
+    "test/bird_companion/features/gallery/n14_project_batch_review_test.dart"
+  ],
+  "static_analysis": "no_issues",
+  "diff_check": "passed_with_line_ending_warnings",
+  "final_source_files": 41,
+  "source_hash_mismatch": 0,
+  "real_http_fixture": "passed_and_stopped",
+  "real_python_rc4_backend": "not_configured_two_tests_skipped",
+  "actual_python_gallery_backend": "not_run_default_source_root_missing",
+  "actual_python_gallery_default_source_root": "../盒子端后端/continuous",
+  "real_k7_cas_tests": "not_run",
+  "real_two_phone_concurrency_tests": "not_run",
+  "real_power_cycle_tests": "not_run",
+  "a06_status": "app_implemented_local_tests_passed_real_backend_device_validation_pending",
+  "n11_n14_status": "app_queue_scope_validated_other_acceptance_pending",
+  "cache_fields": "additive_review_receipt_project_version_before_confirmed_project_version_receipt_applied",
+  "native_tests": "not_rerun_no_B4_native_changes",
+  "new_apk_built": false,
+  "committed": false
+}

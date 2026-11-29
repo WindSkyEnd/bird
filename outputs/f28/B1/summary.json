@@ -1,0 +1,19 @@
+{
+  "batch": "F28-B1",
+  "generated_at_utc": "2026-11-29T10:44:02.8383301+00:00",
+  "head": "43998f925d7a5d619408475498b427bacdc1918b",
+  "success": true,
+  "passed": 676,
+  "failed": 0,
+  "skipped": 2,
+  "skip_names": [
+    "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+    "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure"
+  ],
+  "analyze": "no_issues",
+  "real_http_fixture": "passed",
+  "real_python_backend_fixture": "not_configured",
+  "real_device": "not_run",
+  "new_apk_built": false,
+  "prior_fixture_failure": "regression-fixture-unreachable.jsonl.txt"
+}

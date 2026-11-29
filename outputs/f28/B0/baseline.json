@@ -1,0 +1,19 @@
+{
+  "batch": "F28-B0",
+  "generated_at_utc": "2026-11-29T10:36:56.9238983+00:00",
+  "branch": "thirdtime",
+  "head": "43998f925d7a5d619408475498b427bacdc1918b",
+  "declared_version": "1.14.11+176",
+  "reference_apk": "build/delivery/f25-b7-20261126-delivery/BirdBox-1.14.11-176-debug.apk",
+  "reference_apk_sha256": "9d7cfaeff8a94473844dbedc983d65e4e5cba48bd8023749c1d8efc784c9e8c5",
+  "reference_apk_certificate_sha256": "542da17c96faff1e6c346e9eca9546b09331633b9bfb9ae60c36675e320081b8",
+  "local_private_key_certificate_sha256": "542da17c96faff1e6c346e9eca9546b09331633b9bfb9ae60c36675e320081b8",
+  "private_key_entry": true,
+  "apksigner_exit": 0,
+  "keytool_exit": 0,
+  "matches_installed_v13_certificate": true,
+  "new_apk_built": false,
+  "upgrade_test": "not_run",
+  "n04_protocol": "awaiting_maintainer_confirmation",
+  "real_device_tests": "not_run"
+}

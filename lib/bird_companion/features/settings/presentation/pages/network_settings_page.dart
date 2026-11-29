@@ -44,6 +44,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
   int _controlGeneration = 0;
   bool _initialized = false, _bleDisconnected = true, _recovering = false, _confirmingStop = false;
   bool _wasDirect = false, _stopRequested = false, _phoneRecovered = false, _deviceChanged = false, _openingWifiProvisioning = false;
+  String? _lastDisabledReason;
 
   bool get _demoMode => widget.demoMode || _dependencies?.isEmbeddedDemo == true;
 
@@ -113,7 +114,10 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
     if (sessionRepository != null) {
       _subscriptions.add(
         sessionRepository.disconnects.listen((_) {
-          if (mounted) setState(() => _bleDisconnected = true);
+          if (mounted) {
+            _cubit.cancelNetworkStatusRead();
+            setState(() => _bleDisconnected = true);
+          }
         }),
       );
     }
@@ -125,6 +129,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
           if (_deviceId != null && state.device?.id != _deviceId) {
             _deviceChanged = true;
             _cancelControl();
+            _cubit.backToMethodSelection();
           }
           setState(() {});
         }),
@@ -132,7 +137,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
     }
     final info = _deviceInfo;
     if (info != null) {
-      unawaited(_cubit.resumeAfterBleReconnect(info, handoffDirectAp: false, verifyBusiness: false));
+      unawaited(_cubit.resumeAfterBleReconnect(info, handoffDirectAp: false, verifyBusiness: false, entryPoint: 'settings_open'));
     } else if (widget.recoverBleOnOpen && !_deviceChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_recoverControl());
@@ -178,7 +183,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
       if (!mounted || generation != _controlGeneration || _deviceChanged || info.deviceId != id) return;
       _deviceInfo = info;
       _bleDisconnected = false;
-      await _cubit.resumeAfterBleReconnect(info, handoffDirectAp: false, verifyBusiness: false, cancelToken: token);
+      await _cubit.resumeAfterBleReconnect(info, handoffDirectAp: false, verifyBusiness: false, cancelToken: token, entryPoint: 'settings_ble_recovered');
       if (!mounted || generation != _controlGeneration || _deviceChanged) return;
       if (_cubit.state.error != null) _controlError = '蓝牙已连接，网络状态读取未完成，请重试刷新。';
     } catch (error) {
@@ -236,7 +241,7 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
   }
 
   Widget _controlControls() {
-    final canRefresh = !_recovering && !_confirmingStop && !_cubit.networkOperationBusy && !_deviceChanged && _deviceId != null;
+    final canRefresh = !_recovering && !_confirmingStop && !_openingWifiProvisioning && !_cubit.networkOperationBusy && !_deviceChanged && _deviceId != null;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Column(
@@ -327,12 +332,40 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
   @override
   Widget build(BuildContext context) {
     final state = _cubit.state;
+    final disabledReason = _deviceChanged
+        ? 'device_changed'
+        : _bleDisconnected
+        ? 'ble_disconnected'
+        : _recovering
+        ? 'recovering_control'
+        : _confirmingStop
+        ? 'confirming_stop'
+        : _openingWifiProvisioning
+        ? 'opening_wifi_route'
+        : state.phase == NetworkProvisioningPhase.readingNetworkStatus
+        ? 'reading_network_status'
+        : _cubit.networkOperationBusy
+        ? 'box_network_busy'
+        : _statusUnconfirmed
+        ? 'status_not_confirmed'
+        : 'available';
+    if (_lastDisabledReason != disabledReason) {
+      _lastDisabledReason = disabledReason;
+      _dependencies?.connectionAttempts.record({'event': 'network_settings_controls', 'device_id': _deviceId, 'phase': state.phase.name, 'disabled_reason': disabledReason});
+    }
     final handoff = _handoff;
     final terminal = _stopRequested && state.stoppedStaRestored != null;
     final session = _dependencies?.deviceSessionCubit.state;
     final device = session?.device;
     final businessOnline = session?.isConnected == true;
+    final observedMode = switch (state.observedMode) {
+      ProvisioningNetworkMode.directAp => NetworkMode.directAp,
+      ProvisioningNetworkMode.infrastructureSta => NetworkMode.infrastructureSta,
+      ProvisioningNetworkMode.none => NetworkMode.none,
+      null => null,
+    };
     final currentMode =
+        observedMode ??
         device?.networkMode ??
         (_cubit.state.confirmedMode == ProvisioningNetworkMode.infrastructureSta
             ? NetworkMode.infrastructureSta
@@ -393,15 +426,19 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
             child: Column(
               children: [
                 if (!_bleDisconnected && !_recovering && state.phase != NetworkProvisioningPhase.stoppingDirectAp) ...[
-                  if (_deviceInfo?.capabilities.wifiManual == true) _action('连接手机当前 Wi-Fi', Icons.wifi_rounded, () => _openWifiProvisioning(WifiSettingsAction.currentPhone)),
-                  if (_deviceInfo?.capabilities.wifiManual == true) _action('扫描 Wi-Fi 二维码', Icons.qr_code_scanner_rounded, () => _openWifiProvisioning(WifiSettingsAction.qr)),
-                  if (_deviceInfo?.capabilities.wifiScan == true) _action('搜索附近 Wi-Fi', Icons.wifi_find_rounded, () => _openWifiProvisioning(WifiSettingsAction.scan)),
-                  if (_deviceInfo?.capabilities.wifiManual == true) _action('手动输入 Wi-Fi', Icons.edit_outlined, () => _openWifiProvisioning(WifiSettingsAction.manual), last: !terminal || _phoneRecovered),
+                  if (_deviceInfo?.capabilities.wifiManual == true) _action('连接手机当前 Wi-Fi', Icons.wifi_rounded, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.currentPhone) : null),
+                  if (_deviceInfo?.capabilities.wifiManual == true) _action('扫描 Wi-Fi 二维码', Icons.qr_code_scanner_rounded, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.qr) : null),
+                  if (_deviceInfo?.capabilities.wifiScan == true) _action('搜索附近 Wi-Fi', Icons.wifi_find_rounded, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.scan) : null),
+                  if (_deviceInfo?.capabilities.wifiManual == true) _action('手动输入 Wi-Fi', Icons.edit_outlined, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.manual) : null, last: !terminal || _phoneRecovered),
                 ],
                 if (terminal && !_phoneRecovered) _action('重试验证旧网络', Icons.sync_rounded, _cubit.retryStoppedNetwork, last: true),
               ],
             ),
           ),
+          if (state.phase == NetworkProvisioningPhase.readingNetworkStatus) const Text('正在读取盒子网络状态，读取完成后可选择网络。'),
+          if (_openingWifiProvisioning) const Text('正在打开 Wi-Fi 设置…'),
+          if (_cubit.canRetryNetworkStatus && state.phase == NetworkProvisioningPhase.failure)
+            TextButton(onPressed: _bleDisconnected || _recovering || _deviceChanged ? null : () => unawaited(_cubit.retryNetworkStatus()), child: const Text('重新读取网络状态')),
           if (!terminal && (currentMode == NetworkMode.directAp || currentMode == NetworkMode.hotspot))
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -441,8 +478,9 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
 
   Future<void> _openWifiProvisioning(WifiSettingsAction action) async {
     final info = _deviceInfo;
-    if (info == null || _bleDisconnected || _recovering || _deviceChanged || _openingWifiProvisioning || _confirmingStop || _cubit.networkOperationBusy) return;
-    _openingWifiProvisioning = true;
+    if (info == null || !_canOpenWifi) return;
+    setState(() => _openingWifiProvisioning = true);
+    _dependencies?.connectionAttempts.record({'event': 'network_settings_route_requested', 'entry_point': action.name, 'device_id': _deviceId});
     var completing = false;
     final handoff = _handoff;
     try {
@@ -520,7 +558,10 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
         await _cubit.resumeAfterBleReconnect(info, handoffDirectAp: false, verifyBusiness: false);
       }
     } finally {
-      if (mounted) _openingWifiProvisioning = false;
+      if (mounted) setState(() => _openingWifiProvisioning = false);
     }
   }
+
+  bool get _statusUnconfirmed => _cubit.canRetryNetworkStatus && _cubit.state.phase == NetworkProvisioningPhase.failure;
+  bool get _canOpenWifi => !_bleDisconnected && !_recovering && !_deviceChanged && !_openingWifiProvisioning && !_confirmingStop && !_cubit.networkOperationBusy && !_statusUnconfirmed;
 }

@@ -1,0 +1,39 @@
+{
+  "batch": "F28-B3",
+  "head": "43998f925d7a5d619408475498b427bacdc1918b",
+  "input": "F28-B2 working tree",
+  "generated_at_utc": "2026-11-29T12:04:08.2822279Z",
+  "dart": {
+    "regression": {
+      "success": true,
+      "passed": 720,
+      "failed": 0,
+      "skipped": 2,
+      "skip_names": [
+        "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure"
+      ]
+    },
+    "focused": {
+      "success": true,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 0,
+      "skip_names": []
+    }
+  },
+  "validation_order": "Expanded regression passed; then added explicit status-retry ownership and two credential-save recovery tests; final focused run covers final source.",
+  "static_analysis": "no_issues",
+  "diff_check": "passed_with_line_ending_warnings",
+  "real_http_fixture": "passed_and_stopped",
+  "real_python_backend": "not_configured",
+  "online_adb_devices": 1,
+  "observed_adb_model": "vivo_X20",
+  "target_oppo_huawei_k7_tests": "not_run",
+  "a11_status": "app_implemented_local_tests_passed_real_device_evidence_pending",
+  "a05_status": "regression_passed_real_stop_and_old_wifi_recovery_pending",
+  "n04_status": "form_entry_tested_saved_config_reuse_deferred_to_B6_protocol_confirmation",
+  "native_tests": "not_rerun_no_B3_native_change",
+  "new_apk_built": false,
+  "committed": false
+}

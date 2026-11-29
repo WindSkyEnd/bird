@@ -38,13 +38,14 @@ final class PendingDirectAp {
 }
 
 final class DirectApHandoffState {
-  const DirectApHandoffState({this.phase = DirectApHandoffPhase.idle, this.pending, this.attempt = 0, this.remainingSeconds = 90, this.message, this.firstError, this.lastError});
+  const DirectApHandoffState({this.phase = DirectApHandoffPhase.idle, this.pending, this.attempt = 0, this.remainingSeconds = 90, this.message, this.firstError, this.lastError, this.networkStage});
   final DirectApHandoffPhase phase;
   final PendingDirectAp? pending;
   final int attempt, remainingSeconds;
   final String? message;
   final String? firstError;
   final String? lastError;
+  final PhoneNetworkStage? networkStage;
   bool get active => pending != null && phase != DirectApHandoffPhase.idle;
   bool get canContinue => phase != DirectApHandoffPhase.failure || lastError == 'ProvisioningCredentialSaveException';
 }
@@ -65,7 +66,16 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
     this.window = const Duration(seconds: 90),
     this.retryUnit = const Duration(seconds: 1),
     this.diagnostic,
-  }) : super(const DirectApHandoffState());
+    Stream<DirectApNetworkProgress>? networkProgress,
+  }) : super(const DirectApHandoffState()) {
+    _networkProgress = networkProgress?.listen((progress) {
+      if (isClosed || progress.attemptId != state.pending?.attemptId || state.phase != DirectApHandoffPhase.joiningPhoneAp) return;
+      _networkStage = progress.stage;
+      _emit(state.phase);
+    });
+  }
+  StreamSubscription<DirectApNetworkProgress>? _networkProgress;
+  PhoneNetworkStage? _networkStage;
   static const pendingKey = 'connection:pending-direct-ap:v1';
   final DiagnosticStorage store;
   final Future<void> Function(PendingDirectAp, CancelToken) verify;
@@ -133,6 +143,7 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
     }
     if (onBegin?.call(pending, restored) == false) return;
     _manualRescue = false;
+    _networkStage = null;
     final generation = ++_generation;
     _initialized = false;
     activeChanged?.call(true);
@@ -187,6 +198,7 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
     final stopwatch = Stopwatch()..start();
     final token = CancelToken();
     _cancel = token;
+    _networkStage = null;
     _emit(DirectApHandoffPhase.waitingForPhoneApJoin, remaining: window.inSeconds);
     final deadline = Timer(window, () {
       token.cancel('Direct AP join deadline');
@@ -247,7 +259,7 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
             'first_error': state.firstError ?? classification,
           });
           if (!transient) {
-            _emit(DirectApHandoffPhase.failure, message: directApErrorMessage(error), firstError: classification);
+            _emit(DirectApHandoffPhase.failure, remaining: 0, message: directApErrorMessage(error), firstError: classification);
             return;
           }
           _emit(DirectApHandoffPhase.waitingForPhoneApJoin, message: pending.isSta ? '等待盒子与手机处于同一 Wi-Fi，连接恢复后会继续验证。' : '正在等待盒子业务响应，会在当前连接上继续验证。', firstError: classification);
@@ -303,6 +315,7 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
         message: message,
         firstError: state.firstError ?? firstError,
         lastError: firstError ?? state.lastError,
+        networkStage: _networkStage,
       ),
     );
     if (phase == DirectApHandoffPhase.failure || phase == DirectApHandoffPhase.directApJoinTimeout) onVerificationStopped?.call(message);
@@ -337,6 +350,7 @@ final class DirectApHandoffCubit extends Cubit<DirectApHandoffState> {
     // Process/view disposal keeps pending metadata for a verified cold restore.
     await _writes.catchError((Object _) {});
     activeChanged?.call(false);
+    await _networkProgress?.cancel();
     return super.close();
   }
 }
@@ -355,6 +369,7 @@ bool isTransientDirectApError(Object error) {
 }
 
 String directApErrorKind(Object error) {
+  if (error is ProvisioningException && error.code == ProvisioningErrorCode.networkSwitchFailed && error.diagnosticMessage == 'wifi_request_timeout') return 'wifi_request_timeout';
   if (error is ApiException && error.statusCode != null) return 'http_${error.statusCode}';
   if (error is ProvisioningException) return error.code.name;
   if (error is PairingRequiredException) return 'authorization_required';
@@ -371,6 +386,8 @@ String directApErrorMessage(Object error) {
       case ProvisioningErrorCode.userCancelledWifiDialog:
         return '已取消本次系统连接。自动重试已停止，可返回连接方式重试。';
       case ProvisioningErrorCode.networkSwitchFailed:
+        if (error.diagnosticMessage == 'wifi_request_timeout') return '系统连接请求已超时，自动入网已停止。请返回重试；若系统列表没有盒子热点，可使用故障备用连接并回到 App 验证。';
+        return '手机与盒子热点的连接未建立。可能是系统未批准、热点不可见或请求超时，请检查后重试。';
       case ProvisioningErrorCode.systemWifiJoinDenied:
         return '手机与盒子热点的连接未建立。可能是系统未批准、热点不可见或请求超时，请检查后重试。';
       case ProvisioningErrorCode.localNetworkPermissionDenied:

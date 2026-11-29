@@ -180,12 +180,22 @@ final class ProvisioningCubit extends Cubit<ProvisioningState> {
   }
 
   /// Transfer scan presentation to settings without ending the BLE owner.
-  Future<void> pauseForControlSettings() async {
+  Future<void> pauseForControlSettings({Duration timeout = const Duration(seconds: 8)}) async {
     if (!_alive || !_inDiscovery || state.releaseBlocked) return;
     final generation = _nextAction();
-    await _discoverySubscription?.cancel();
-    if (!_current(generation)) return;
-    await _repository.stopDiscovery();
+    try {
+      await (() async {
+        await _discoverySubscription?.cancel();
+        if (!_current(generation)) return;
+        await _repository.stopDiscovery();
+      })().timeout(timeout);
+    } on TimeoutException {
+      if (_current(generation)) {
+        _nextAction(); // Late scan cleanup must not navigate or restore old UI.
+        emit(state.copyWith(phase: ProvisioningPhase.discovered));
+      }
+      rethrow;
+    }
     if (_current(generation)) {
       // Settings/repository now own the recovered control link. Leaving this
       // discovery page must not tear it down; selecting another peer takes

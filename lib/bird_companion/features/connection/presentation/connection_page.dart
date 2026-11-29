@@ -473,9 +473,9 @@ class _BleConnectionView extends StatelessWidget {
     },
   );
 
-  void _openCurrentNetwork(BuildContext context, {required bool recover}) {
-    unawaited(
-      guardBirdNavigation<void>(context, () async {
+  Future<void> _openCurrentNetwork(BuildContext context, {required bool recover}) async {
+    try {
+      await guardBirdNavigation<void>(context, () async {
         final dependencies = BirdCompanionScope.maybeOf(context);
         final device = dependencies?.deviceSessionCubit.state.device;
         if (device == null) return;
@@ -483,15 +483,16 @@ class _BleConnectionView extends StatelessWidget {
         final cubit = context.read<ProvisioningCubit>();
         await cubit.pauseForControlSettings();
         if (!context.mounted || dependencies?.deviceSessionCubit.state.device?.id != device.id) return;
+        dependencies?.connectionAttempts.record({'event': 'network_settings_route_opened', 'device_id': device.id, 'route': BirdRoutes.settingsNetwork, 'entry_point': 'discovery_current'});
         await Navigator.of(context).pushNamed(
           BirdRoutes.settingsNetwork,
           arguments: NetworkSettingsArgs(deviceId: device.id, recoverBleOnOpen: recover),
         );
         if (context.mounted) await cubit.resumeFromControlSettings(device.id);
-      }).catchError((Object error) {
-        if (context.mounted) BirdFeedback.error(context, UserMessageMapper.fromError(error).message);
-      }),
-    );
+      });
+    } catch (error) {
+      if (context.mounted) BirdFeedback.error(context, error is TimeoutException ? '打开网络设置暂未完成，请重试。当前业务连接保持原状。' : UserMessageMapper.fromError(error).message);
+    }
   }
 
   Widget _methodSelection(
@@ -639,6 +640,42 @@ class _BleConnectionView extends StatelessWidget {
   }
 }
 
+class _CurrentNetworkActions extends StatefulWidget {
+  const _CurrentNetworkActions({super.key, required this.enabled, required this.showRecovery, this.onRecover, this.onChange});
+  final bool enabled, showRecovery;
+  final Future<void> Function()? onRecover, onChange;
+  @override
+  State<_CurrentNetworkActions> createState() => _CurrentNetworkActionsState();
+}
+
+class _CurrentNetworkActionsState extends State<_CurrentNetworkActions> {
+  bool _opening = false;
+  Future<void> _open(Future<void> Function()? action) async {
+    if (_opening || !widget.enabled || action == null) return;
+    setState(() => _opening = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Wrap(
+        spacing: 8,
+        children: [
+          if (widget.showRecovery) TextButton(key: const Key('current-business-recover-ble'), onPressed: widget.enabled && !_opening ? () => unawaited(_open(widget.onRecover)) : null, child: const Text('恢复蓝牙控制')),
+          TextButton(key: const Key('current-business-change-network'), onPressed: widget.enabled && !_opening ? () => unawaited(_open(widget.onChange)) : null, child: const Text('更改网络')),
+        ],
+      ),
+      if (_opening) const Text('正在打开网络设置…'),
+    ],
+  );
+}
+
 class _BleDiscoveryView extends StatelessWidget {
   const _BleDiscoveryView({
     required this.devices,
@@ -672,7 +709,7 @@ class _BleDiscoveryView extends StatelessWidget {
   final ProvisioningDeviceInfo? currentBleInfo;
   final DeviceConnection? currentBusiness;
   final VoidCallback? onUseCurrentBle, onOpenCurrent;
-  final VoidCallback? onRecoverCurrentBle, onChangeCurrentNetwork;
+  final Future<void> Function()? onRecoverCurrentBle, onChangeCurrentNetwork;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -688,12 +725,12 @@ class _BleDiscoveryView extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         DiscoveredDeviceCard(device: currentBusiness!, isConnected: true, onConnect: onOpenCurrent ?? () {}),
         Text(currentBleInfo?.deviceId == currentBusiness!.id ? '当前盒子蓝牙控制已连接' : '业务连接有效，蓝牙控制未连接'),
-        Wrap(
-          spacing: 8,
-          children: [
-            if (currentBleInfo?.deviceId != currentBusiness!.id) TextButton(key: const Key('current-business-recover-ble'), onPressed: connectionEnabled ? onRecoverCurrentBle : null, child: const Text('恢复蓝牙控制')),
-            TextButton(key: const Key('current-business-change-network'), onPressed: connectionEnabled ? onChangeCurrentNetwork : null, child: const Text('更改网络')),
-          ],
+        _CurrentNetworkActions(
+          key: ValueKey(currentBusiness!.id),
+          enabled: connectionEnabled,
+          showRecovery: currentBleInfo?.deviceId != currentBusiness!.id,
+          onRecover: onRecoverCurrentBle,
+          onChange: onChangeCurrentNetwork,
         ),
         const SizedBox(height: AppSpacing.md),
       ],

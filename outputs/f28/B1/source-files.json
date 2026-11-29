@@ -1,0 +1,50 @@
+[
+  {
+    "file": "lib/bird_companion/app/app_dependencies.dart",
+    "sha256": "ad04e3aedf4c1f764f3537235192db154c5b15b3f3e29ec009d9113d12c22dbb"
+  },
+  {
+    "file": "lib/bird_companion/app/app_shell.dart",
+    "sha256": "11f887ee22e77782460b14bbe959df3b06596e7e72ade2a79c3df96464fa1bbe"
+  },
+  {
+    "file": "lib/bird_companion/core/session/device_session_cubit.dart",
+    "sha256": "e7f8c0e6d44aa73fd8e7c0c5d499e9e4ee35f7165136f0101d1127acdd5808fb"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/connection_repository_impl.dart",
+    "sha256": "06e16a9a64cfbb227b0ee51ed117443d2503f904ce8cc6da47c388a6c9c1d7a3"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/data/provisioning_repository_impl.dart",
+    "sha256": "84e3579998ed4650d9717007fc3b026f679125a8765a2fb41b27624bd62bbece"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/domain/provisioning_repository.dart",
+    "sha256": "629f4bab0431cc0f3810d2e4a634bfa1a29b395e9425eb9c4e74a4750a4bfc5f"
+  },
+  {
+    "file": "test/bird_companion/features/connection/connection_1023_storage_test.dart",
+    "sha256": "08ebe025ee5825f4202d3fe8957f557cc3827dbcf39f4fee6d1f7a1989a1d90a"
+  },
+  {
+    "file": "test/bird_companion/features/connection/fakes/fake_birdbox_ble_data_source.dart",
+    "sha256": "4a41966a2beb62a67f96ab0b3dfee361bd05f26842ae9232c55b3ae38497f5e6"
+  },
+  {
+    "file": "test/bird_companion/features/connection/fakes/fake_birdbox_wifi_platform.dart",
+    "sha256": "cda4717445446a2c575049c884d637307998d74117cecb214feef019469cee8b"
+  },
+  {
+    "file": "test/bird_companion/features/connection/n10_foreground_recovery_test.dart",
+    "sha256": "4395795accffe8b36e9ec9d271b4c21bfb18687f847f8ee1580b89ae679085cb"
+  },
+  {
+    "file": "test/bird_companion/features/connection/network_operation_resume_test.dart",
+    "sha256": "09b8add5cd27d0eaee69542fc8abc114f1570bb6b2925ac6beea1f966828da50"
+  },
+  {
+    "file": "test/bird_companion/features/connection/provisioning_repository_a3_a4_test.dart",
+    "sha256": "802372caa43c4248cfcb3a5bf2e03ab0db995db7eb05975290a9d11cc3db6a75"
+  }
+]

@@ -4,10 +4,19 @@ import 'package:aves/bird_companion/core/models/review_models.dart';
 import 'package:aves/bird_companion/core/network/api_client.dart';
 import 'package:aves/bird_companion/core/network/api_endpoints.dart';
 import 'package:aves/bird_companion/features/review/domain/review_repository.dart';
+import 'package:aves/bird_companion/features/batches/data/batch_api.dart';
 
 class ReviewApi {
   ReviewApi(this._client);
   final ApiClient _client;
+  int get sessionGeneration => _client.sessionGeneration;
+  bool get hasConfiguredSession => _client.baseUri != null;
+  Future<int> projectVersion(String projectId) async {
+    final version = (await BatchApi(_client).project(projectId)).projectVersion;
+    if (version == null) throw const ProtocolCompatibilityException('project.version', '未返回项目权威版本');
+    return version;
+  }
+
   Future<List<BirdGroup>> groups(String id, {String? sceneId}) async {
     final data = await _client.get(
       ApiEndpoints.groups.replaceFirst('{batchId}', id),
@@ -79,9 +88,17 @@ class ReviewApi {
     String? idempotencyKey,
   }) async {
     _validateSave(value);
+    return savePayloadWithPhoto(value.fileId, value.toJson(), idempotencyKey: idempotencyKey);
+  }
+
+  /// Replays an already persisted wire body without widening a narrow patch.
+  Future<PhotoSummary> savePayloadWithPhoto(String fileId, Map<String, dynamic> payload, {required String? idempotencyKey}) async {
+    if (fileId.trim().isEmpty || ProtocolValidation.optionalNonNegativeInt(payload, 'version') == null) {
+      throw const ProtocolCompatibilityException('decision', '离线审阅缺少照片身份或版本');
+    }
     final data = await _client.post(
-      ApiEndpoints.photoDecision.replaceFirst('{fileId}', value.fileId),
-      data: value.toJson(),
+      ApiEndpoints.photoDecision.replaceFirst('{fileId}', fileId),
+      data: payload,
       idempotencyKey: idempotencyKey,
     );
     // Frozen birdbox-v1 returns a PhotoResponse. The auxiliary simulator used
@@ -91,12 +108,12 @@ class ReviewApi {
     final response = data['file'] is Map || data['file_id'] != null
         ? data
         : await _client.get(
-            ApiEndpoints.photoDetail.replaceFirst('{fileId}', value.fileId),
+            ApiEndpoints.photoDetail.replaceFirst('{fileId}', fileId),
           );
     final photo = PhotoSummary.fromJson(
       response['file'] is Map ? Map<String, dynamic>.from(response['file'] as Map) : response,
     );
-    if (photo.id != value.fileId) {
+    if (photo.id != fileId) {
       throw const ProtocolCompatibilityException(
         'file_id',
         '保存响应与请求照片不一致',

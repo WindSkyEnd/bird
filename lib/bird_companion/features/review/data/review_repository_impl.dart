@@ -10,6 +10,7 @@ import 'package:aves/bird_companion/core/network/connectivity_monitor.dart';
 import 'package:aves/bird_companion/core/storage/pending_operation_store.dart';
 import 'package:aves/bird_companion/core/storage/local_cache.dart';
 import 'package:aves/bird_companion/core/sync/pending_operation.dart';
+import 'package:aves/bird_companion/core/sync/sync_coordinator.dart';
 
 class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictResolver, AuthoritativeReviewWriter, SyncedReviewReceiptConsumer, AiSpeciesRestorer {
   ReviewRepositoryImpl(
@@ -20,6 +21,7 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
     String Function()? cacheNamespace,
     String? Function()? deviceId,
     this._dataChanges,
+    this._isDeviceConnected,
   ]) : _cacheNamespace = cacheNamespace ?? (() => 'default'),
        _deviceId = deviceId ?? (() => null);
   final ReviewApi _api;
@@ -29,6 +31,8 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
   final String Function() _cacheNamespace;
   final String? Function() _deviceId;
   final AppDataChangeBus? _dataChanges;
+  final bool Function()? _isDeviceConnected;
+  Future<bool> _businessAvailable() async => _isDeviceConnected?.call() ?? await _connectivity.hasNetwork;
   final Map<String, UserDecision> _optimisticDecisions = {};
 
   void invalidateBatchVersions(Iterable<String> ids) {
@@ -107,14 +111,35 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
   );
 
   Future<ReviewSaveReceipt> _saveDecision(UserDecision v, {String? projectId, bool speciesOnly = false}) async {
+    final deviceId = _activeDeviceId;
+    final namespace = _cacheNamespace();
+    if (deviceId == null) throw StateError('没有可用于隔离修改的设备身份');
+    return _pending.serializeProject(deviceId, projectId, () {
+      _ensureNamespace(namespace);
+      if (_activeDeviceId != deviceId) throw const SyncDeferred();
+      return _saveDecisionLocked(v, projectId: projectId, speciesOnly: speciesOnly);
+    });
+  }
+
+  Future<ReviewSaveReceipt> _saveDecisionLocked(UserDecision v, {String? projectId, bool speciesOnly = false}) async {
     final namespace = _cacheNamespace();
     final previous = _optimisticDecisions[_optimisticKey(v.fileId)] ?? _cachedDecision(v.fileId);
     final beforeKeepState = speciesOnly ? v.keepState : previous?.keepState ?? _cachedKeepState(v.fileId) ?? KeepState.pending;
-    final patch = speciesOnly
+    final sourcePatch = speciesOnly
         ? UserDecisionPatch(fileId: v.fileId, version: v.version, userSpeciesId: const PatchField.clear(), userSpecies: const PatchField.clear())
         : previous == null
         ? UserDecisionPatch.fromDecision(v)
         : UserDecisionPatch.diff(previous, v);
+    final patch = UserDecisionPatch(
+      fileId: sourcePatch.fileId,
+      version: sourcePatch.version,
+      keepState: sourcePatch.keepState,
+      userScore: sourcePatch.userScore,
+      userSpeciesId: sourcePatch.userSpeciesId,
+      userSpecies: sourcePatch.userSpecies,
+      updatedAt: sourcePatch.updatedAt,
+      userTags: sourcePatch.userTags.state == PatchFieldState.value ? PatchField.value(List<String>.unmodifiable(sourcePatch.userTags.value!)) : sourcePatch.userTags,
+    );
     if (patch.version == null || patch.version! < 0) {
       throw const ProtocolCompatibilityException('version', '必须是非负整数');
     }
@@ -126,13 +151,24 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
       throw StateError('没有可用于隔离修改的设备身份');
     }
     final operationId = 'review-${v.fileId}-${DateTime.now().microsecondsSinceEpoch}';
+    var confirmationPublished = false;
+    Future<ReviewSaveReceipt> confirmedFromReceipt(PendingOperation retained) async {
+      final photo = PhotoSummary.fromJson(retained.reviewReceipt!);
+      final accepted = _decisionWithAuthoritativePhoto(v, photo);
+      await _pending.save(retained.copyWith(status: PendingOperationStatus.failed, failureReason: '盒子已确认修改，等待更新本机缓存。'));
+      if (!confirmationPublished) {
+        _publishDecisionChanged(deviceId: deviceId, projectId: projectId, fileId: accepted.fileId, beforeKeepState: beforeKeepState, afterKeepState: accepted.keepState, authoritativeVersion: accepted.version, queued: false);
+      }
+      return ReviewSaveReceipt(authoritativeDecision: accepted, authoritativePhoto: _photoWithDecision(photo, accepted));
+    }
+
     try {
       // Keep prior unsent fields when another edit/restore is made before the
       // existing draft has synced. A narrow online patch cannot acknowledge it.
       if (_pending.readAll().any((operation) => operation.type == PendingOperationType.updateReview && operation.deviceId == deviceId && operation.projectId == projectId && (operation.fileId ?? operation.payload['file_id']) == v.fileId)) {
         return _queue(v, patch, operationId, deviceId, '修改已合并到本机草稿，等待同步', beforeKeepState, projectId: projectId, namespace: namespace);
       }
-      final online = await _connectivity.hasNetwork;
+      final online = await _businessAvailable();
       _ensureNamespace(namespace);
       if (!online) {
         return _queue(
@@ -146,18 +182,26 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
           namespace: namespace,
         );
       }
-      final photo = await _api.saveWithPhoto(
-        patch,
-        idempotencyKey: operationId,
+      final operation = PendingOperation(
+        id: operationId,
+        type: PendingOperationType.updateReview,
+        payload: patch.toJson(),
+        createdAt: DateTime.now(),
+        version: patch.version,
+        deviceId: deviceId,
+        projectId: projectId,
+        fileId: v.fileId,
+        schemaVersion: 3,
+        versionScope: 'photo',
       );
+      await _pending.save(operation);
+      if (_pending.hasPredecessor(operation)) {
+        return _queue(v, patch, operationId, deviceId, '前一项修改尚未确认，本次修改已排队', beforeKeepState, projectId: projectId, namespace: namespace);
+      }
+      final photo = await _sendReview(operation, namespace, patch: patch);
       _ensureNamespace(namespace);
       final accepted = _decisionWithAuthoritativePhoto(v, photo);
-      await _removeQueuedReviewOperationsSafely(
-        v.fileId,
-        projectId: projectId,
-      );
-      _ensureNamespace(namespace);
-      await _acceptAuthoritativeDecision(accepted);
+      await _acceptAuthoritativeDecision(accepted, strict: true);
       _publishDecisionChanged(
         deviceId: deviceId,
         projectId: projectId,
@@ -167,13 +211,20 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
         authoritativeVersion: accepted.version,
         queued: false,
       );
+      confirmationPublished = true;
+      await _pending.remove(operationId);
       return ReviewSaveReceipt(
         authoritativeDecision: accepted,
         authoritativePhoto: _photoWithDecision(photo, accepted),
       );
     } on ApiException catch (error) {
       _ensureNamespace(namespace);
+      final confirmed = _pending.read(operationId);
+      if (confirmed?.reviewReceipt != null) return confirmedFromReceipt(confirmed!);
       if (error.statusCode == 409) {
+        _optimisticDecisions.remove(_optimisticKey(v.fileId));
+        final retained = _pending.read(operationId);
+        if (retained != null) await _pending.save(retained.copyWith(status: PendingOperationStatus.conflict, failureReason: '盒子端已有更新，请核对后重新确认本机修改。'));
         return ReviewSaveReceipt(
           result: ReviewSaveResult(
             conflict: true,
@@ -193,7 +244,118 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
         projectId: projectId,
         namespace: namespace,
       );
+    } on SyncDeferred {
+      return _queue(v, patch, operationId, deviceId, '业务连接尚未确认，修改已保存在本机等待同步', beforeKeepState, projectId: projectId, namespace: namespace);
+    } catch (_) {
+      _ensureNamespace(namespace);
+      final retained = _pending.read(operationId);
+      if (retained?.reviewReceipt != null) {
+        return confirmedFromReceipt(retained!);
+      }
+      if (retained?.requestSent == true) {
+        return _queue(v, patch, operationId, deviceId, '盒子尚未返回可确认的结果，原请求已保留等待核对', beforeKeepState, projectId: projectId, namespace: namespace);
+      }
+      rethrow;
     }
+  }
+
+  Future<PhotoSummary> _sendReview(PendingOperation operation, String namespace, {UserDecisionPatch? patch}) async {
+    final generation = _api.sessionGeneration;
+    Future<void> check() async {
+      _ensureNamespace(namespace);
+      if (_activeDeviceId != operation.deviceId || _api.sessionGeneration != generation || !await _businessAvailable()) throw const SyncDeferred();
+      _ensureNamespace(namespace);
+      if (_api.sessionGeneration != generation || _activeDeviceId != operation.deviceId) throw const SyncDeferred();
+    }
+
+    await check();
+    final fileId = operation.fileId ?? operation.payload['file_id']?.toString();
+    if (fileId == null || fileId.isEmpty) throw const PendingOperationConflict('离线审阅缺少照片身份');
+    PhotoSummary photo;
+    if (operation.reviewReceipt != null) {
+      photo = PhotoSummary.fromJson(operation.reviewReceipt!);
+    } else {
+      if (!operation.requestSent && operation.projectId != null && _api.hasConfiguredSession) {
+        final projectVersion = await _api.projectVersion(operation.projectId!);
+        await check();
+        operation = operation.copyWith(projectVersionBefore: projectVersion);
+      }
+      operation = operation.copyWith(requestSent: true);
+      await _pending.save(operation);
+      await check();
+      photo = patch == null
+          ? await _api.savePayloadWithPhoto(fileId, {
+              for (final entry in operation.payload.entries)
+                if (_decisionWireFields.contains(entry.key) || entry.key == 'version') entry.key: entry.value,
+            }, idempotencyKey: operation.id)
+          : await _api.saveWithPhoto(patch, idempotencyKey: operation.id);
+      operation = operation.copyWith(reviewReceipt: photo.toJson());
+      await _pending.save(operation);
+    }
+    if (photo.id != fileId || photo.version == null || photo.version! < (operation.version ?? 0)) throw const ProtocolCompatibilityException('decision_receipt', '回执与原照片或版本不一致');
+    if (operation.projectId != null && operation.projectVersionBefore != null) {
+      await check();
+      if (operation.confirmedProjectVersion == null) {
+        final current = await _api.projectVersion(operation.projectId!);
+        await check();
+        if (current == operation.projectVersionBefore! + 1 && photo.version == (operation.version ?? -1) + 1) {
+          operation = operation.copyWith(confirmedProjectVersion: current);
+          await _pending.save(operation);
+        }
+      }
+      if (operation.confirmedProjectVersion == operation.projectVersionBefore! + 1) {
+        for (final pending in _pending.readAll()) {
+          if (pending.isProjectVersionBatch &&
+              pending.deviceId == operation.deviceId &&
+              pending.projectId == operation.projectId &&
+              !pending.requestSent &&
+              pending.batchReceipt == null &&
+              pending.status != PendingOperationStatus.conflict &&
+              pending.version == operation.projectVersionBefore &&
+              !pending.createdAt.isBefore(operation.createdAt)) {
+            await _pending.save(pending.copyWith(version: operation.confirmedProjectVersion, payload: {...pending.payload, 'version': operation.confirmedProjectVersion}));
+          }
+        }
+      }
+    }
+    // Acknowledged photo CAS can advance only our later unsent edits of that
+    // same photo; a photo version is never used as a project version.
+    for (final pending in _pending.readAll()) {
+      if (pending.id != operation.id &&
+          pending.type == PendingOperationType.updateReview &&
+          pending.deviceId == operation.deviceId &&
+          pending.projectId == operation.projectId &&
+          pending.fileId == fileId &&
+          !pending.requestSent &&
+          pending.reviewReceipt == null &&
+          pending.status != PendingOperationStatus.conflict &&
+          pending.version == operation.version &&
+          !pending.createdAt.isBefore(operation.createdAt)) {
+        await _pending.save(pending.copyWith(version: photo.version, payload: {...pending.payload, 'version': photo.version}));
+      }
+    }
+    await check();
+    return photo;
+  }
+
+  Future<void> replayReview(PendingOperation snapshot) async {
+    final deviceId = snapshot.deviceId;
+    if (deviceId == null) throw const PendingOperationConflict('离线审阅缺少盒子身份');
+    final namespace = _cacheNamespace();
+    await _pending.serializeProject(deviceId, snapshot.projectId, () async {
+      final generation = _api.sessionGeneration;
+      final operation = _pending.read(snapshot.id);
+      if (operation == null) return;
+      if (_pending.hasPredecessor(operation)) throw const SyncDeferred();
+      if (operation.status == PendingOperationStatus.conflict) throw PendingOperationConflict(operation.failureReason ?? '请核对本机修改');
+      final photo = await _sendReview(operation, namespace);
+      final detail = operation.reviewReceipt == null ? null : await _api.detail(photo.id);
+      final current = detail?.photo.summary ?? photo;
+      _ensureNamespace(namespace);
+      if (_activeDeviceId != deviceId || _api.sessionGeneration != generation || !await _businessAvailable()) throw const SyncDeferred();
+      await acceptSyncedPhoto(current, operation: operation, authoritativeDecision: detail?.decision, strict: true);
+      await _pending.remove(operation.id);
+    });
   }
 
   Future<ReviewSaveReceipt> _queue(
@@ -218,7 +380,8 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
     )) {
       throw StateError('该照片存在待处理的同步冲突');
     }
-    final existing = matching.lastOrNull;
+    final retained = _pending.read(operationId);
+    final existing = matching.where((item) => !item.requestSent && item.reviewReceipt == null).lastOrNull;
     final payload = <String, dynamic>{
       if (existing != null)
         for (final entry in existing.payload.entries)
@@ -233,20 +396,29 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
               ) ??
               patch.version!;
     payload['version'] = baseVersion;
-    final operation = PendingOperation(
-      id: operationId,
-      type: PendingOperationType.updateReview,
-      payload: payload,
-      createdAt: DateTime.now(),
-      version: baseVersion,
-      deviceId: deviceId,
-      projectId: projectId,
-      fileId: value.fileId,
-    );
+    final operation = retained?.requestSent == true || retained?.reviewReceipt != null
+        ? retained!
+        : PendingOperation(
+            id: existing?.id ?? operationId,
+            type: PendingOperationType.updateReview,
+            payload: payload,
+            createdAt: existing?.createdAt ?? DateTime.now(),
+            version: baseVersion,
+            deviceId: deviceId,
+            projectId: projectId,
+            fileId: value.fileId,
+            schemaVersion: 3,
+            versionScope: 'photo',
+          );
     await _pending.save(
       operation,
       supersedes: (existing) =>
-          existing.type == PendingOperationType.updateReview && existing.deviceId == operation.deviceId && existing.projectId == operation.projectId && (existing.fileId ?? existing.payload['file_id']?.toString()) == value.fileId,
+          !existing.requestSent &&
+          existing.reviewReceipt == null &&
+          existing.type == PendingOperationType.updateReview &&
+          existing.deviceId == operation.deviceId &&
+          existing.projectId == operation.projectId &&
+          (existing.fileId ?? existing.payload['file_id']?.toString()) == value.fileId,
     );
     _ensureNamespace(namespace);
     _optimisticDecisions[_optimisticKey(value.fileId)] = value;
@@ -267,32 +439,56 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
   }
 
   @override
-  Future<void> acceptSyncedPhoto(PhotoSummary photo) async {
+  Future<void> acceptSyncedPhoto(PhotoSummary photo, {PendingOperation? operation, UserDecision? authoritativeDecision, bool strict = false}) async {
     final previous = _optimisticDecisions[_optimisticKey(photo.id)] ?? _cachedDecision(photo.id);
     final beforeKeepState = previous?.keepState ?? _cachedKeepState(photo.id) ?? KeepStateWireValue.fromWire(photo.keepState);
     final pendingOperation = _pending.readAll().where((operation) {
       return operation.type == PendingOperationType.updateReview && operation.deviceId == _activeDeviceId && (operation.fileId ?? operation.payload['file_id']?.toString()) == photo.id;
     }).lastOrNull;
-    final desired =
-        previous ??
-        UserDecision(
-          fileId: photo.id,
-          keepState: KeepStateWireValue.fromWire(photo.keepState),
-          userTags: photo.userTags,
-          version: photo.version,
-        );
-    final accepted = _decisionWithAuthoritativePhoto(desired, photo);
-    await _acceptAuthoritativeDecision(accepted);
-    final eventDeviceId = pendingOperation?.deviceId ?? _activeDeviceId;
+    final desired = operation != null
+        ? UserDecision.fromJson({...?previous?.toJson(), ...operation.payload, 'file_id': photo.id})
+        : previous ??
+              UserDecision(
+                fileId: photo.id,
+                keepState: KeepStateWireValue.fromWire(photo.keepState),
+                userTags: photo.userTags,
+                version: photo.version,
+              );
+    final accepted = _decisionWithAuthoritativePhoto(authoritativeDecision ?? desired, photo);
+    await _acceptAuthoritativeDecision(accepted, strict: strict);
+    final next = operation == null
+        ? null
+        : _pending
+              .readAll()
+              .where(
+                (item) =>
+                    item.id != operation.id &&
+                    item.type == PendingOperationType.updateReview &&
+                    item.deviceId == operation.deviceId &&
+                    item.projectId == operation.projectId &&
+                    item.fileId == photo.id &&
+                    item.status != PendingOperationStatus.conflict,
+              )
+              .lastOrNull;
+    final projected = next == null ? accepted : UserDecision.fromJson({...accepted.toJson(), ...next.payload, 'file_id': photo.id});
+    if (next != null) {
+      _optimisticDecisions[_optimisticKey(photo.id)] = projected;
+      if (strict) {
+        await _updateCachedDecision(projected);
+      } else {
+        await _updateCachedDecisionSafely(projected);
+      }
+    }
+    final eventDeviceId = operation?.deviceId ?? pendingOperation?.deviceId ?? _activeDeviceId;
     if (eventDeviceId != null) {
       _publishDecisionChanged(
         deviceId: eventDeviceId,
-        projectId: pendingOperation?.projectId,
+        projectId: operation?.projectId ?? pendingOperation?.projectId,
         fileId: accepted.fileId,
         beforeKeepState: beforeKeepState,
-        afterKeepState: accepted.keepState,
-        authoritativeVersion: accepted.version,
-        queued: false,
+        afterKeepState: projected.keepState,
+        authoritativeVersion: next == null ? accepted.version : null,
+        queued: next != null,
       );
     }
   }
@@ -319,9 +515,13 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
     );
   }
 
-  Future<void> _acceptAuthoritativeDecision(UserDecision value) async {
+  Future<void> _acceptAuthoritativeDecision(UserDecision value, {bool strict = false}) async {
     _optimisticDecisions[_optimisticKey(value.fileId)] = value;
-    await _updateCachedDecisionSafely(value);
+    if (strict) {
+      await _updateCachedDecision(value);
+    } else {
+      await _updateCachedDecisionSafely(value);
+    }
   }
 
   UserDecision _decisionWithAuthoritativePhoto(
@@ -571,18 +771,6 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
     );
   }
 
-  Future<void> _removeQueuedReviewOperationsSafely(
-    String fileId, {
-    String? projectId,
-  }) async {
-    try {
-      await _removeQueuedReviewOperations(fileId, projectId: projectId);
-    } catch (_) {
-      // The box has already accepted the latest decision. A stale local queue
-      // entry can be surfaced in diagnostics instead of failing the save.
-    }
-  }
-
   String _optimisticKey(String fileId) => '${_cacheNamespace()}:$fileId';
 
   void _ensureNamespace(String namespace) {
@@ -598,7 +786,10 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
     if (remoteVersion != null && localVersion != null && remoteVersion >= localVersion) {
       // A later batch edit (or another client) supersedes an acknowledged save.
       // Keep unsynced local drafts so their conflict can still be resolved.
-      final hasPending = _pending.readAll().any((operation) => operation.type == PendingOperationType.updateReview && operation.deviceId == _activeDeviceId && (operation.fileId ?? operation.payload['file_id']?.toString()) == photo.id);
+      final hasPending = _pending.readAll().any(
+        (operation) =>
+            operation.type == PendingOperationType.updateReview && operation.status != PendingOperationStatus.conflict && operation.deviceId == _activeDeviceId && (operation.fileId ?? operation.payload['file_id']?.toString()) == photo.id,
+      );
       if (!hasPending) {
         _optimisticDecisions.remove(key);
         return null;

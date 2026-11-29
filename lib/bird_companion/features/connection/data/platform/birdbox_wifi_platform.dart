@@ -38,14 +38,21 @@ final class WifiNetworkLoss {
 abstract interface class BirdBoxWifiPlatform {
   Stream<WifiNetworkLoss> get networkLosses;
   Future<bool> ensurePermissions();
-  Future<WifiJoinResult> joinDirectAp({required String ssid, required String passphrase, WifiSecurity security = WifiSecurity.wpa2Personal});
+  Future<WifiJoinResult> joinDirectAp({required String ssid, required String passphrase, WifiSecurity security = WifiSecurity.wpa2Personal, String? attemptId});
   Future<void> bindProcessToNetwork(BirdBoxWifiNetwork network);
   Future<void> releaseNetwork({String reason = 'user_cancelled'});
   BirdBoxWifiNetwork? get boundNetwork;
   Future<void> dispose();
 }
 
-final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
+/// App-only observations. Reuse acquires a monitor for an already associated
+/// exact SSID, never opens a system selector or claims business readiness.
+abstract interface class BirdBoxWifiRecoveryPlatform {
+  Future<BirdBoxWifiNetwork?> reuseCurrentNetwork({required String ssid, required String attemptId});
+  Stream<Map<String, dynamic>> get requestDiagnostics;
+}
+
+final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform, BirdBoxWifiRecoveryPlatform {
   factory MethodChannelBirdBoxWifiPlatform({
     MethodChannel channel = const MethodChannel(
       'bird_companion/birdbox_wifi/methods',
@@ -64,6 +71,9 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
 
   final MethodChannel _channel;
   final StreamController<WifiNetworkLoss> _networkLosses = StreamController<WifiNetworkLoss>.broadcast(sync: true);
+  final _requestDiagnostics = StreamController<Map<String, dynamic>>.broadcast();
+  @override
+  Stream<Map<String, dynamic>> get requestDiagnostics => _requestDiagnostics.stream;
   late final StreamSubscription<Object?> _networkEventSubscription;
   BirdBoxWifiNetwork? _boundNetwork;
   bool _disposed = false;
@@ -82,11 +92,13 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
     required String ssid,
     required String passphrase,
     WifiSecurity security = WifiSecurity.wpa2Personal,
+    String? attemptId,
   }) async {
     final raw = await _invoke<Map<Object?, Object?>>('joinDirectAp', {
       'ssid': ssid,
       'passphrase': passphrase,
       'security': security.wireValue,
+      'attemptId': ?attemptId,
     });
     if (raw == null) {
       throw const ProvisioningException(
@@ -120,6 +132,16 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
   }
 
   @override
+  Future<BirdBoxWifiNetwork?> reuseCurrentNetwork({required String ssid, required String attemptId}) async {
+    final raw = await _invoke<Map<Object?, Object?>>('reuseCurrentNetwork', {'ssid': ssid, 'attemptId': attemptId});
+    if (raw == null) return null;
+    if (raw['handle'] is! String || (raw['handle'] as String).isEmpty || raw['ssid'] != ssid) {
+      throw const ProvisioningProtocolException('wifi_current_network', 'requires an exact SSID and opaque handle');
+    }
+    return BirdBoxWifiNetwork(handle: raw['handle'] as String, ssid: ssid);
+  }
+
+  @override
   Future<void> bindProcessToNetwork(BirdBoxWifiNetwork network) async {
     await _invoke<void>('bindProcessToNetwork', {'handle': network.handle});
     _boundNetwork = network;
@@ -141,6 +163,7 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
       _boundNetwork = null;
       await _networkEventSubscription.cancel();
       await _networkLosses.close();
+      await _requestDiagnostics.close();
     }
   }
 
@@ -150,6 +173,38 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
         throw const ProvisioningProtocolException('wifi_network_event', 'must be a map');
       }
       final event = Map<Object?, Object?>.from(raw);
+      if (event['type'] == 'request') {
+        // Only known bounded scalars enter diagnostics. Never forward a native
+        // payload, SSID, BSSID, passphrase or an exception message.
+        final safe = <String, dynamic>{};
+        for (final key in const [
+          'event',
+          'attempt_id',
+          'request_generation',
+          'elapsed_ms',
+          'timeout_ms',
+          'security',
+          'target_hash',
+          'target_utf8_bytes',
+          'candidate_count',
+          'candidate_read_status',
+          'candidate_frequency_mhz',
+          'ssid_match',
+          'source',
+          'component',
+          'error_code',
+          'link_address_count',
+          'has_ipv4',
+        ]) {
+          final value = event[key];
+          if (value is bool || value is num || value is String && value.length <= 180) safe[key] = value;
+        }
+        if (safe['event'] is! String || safe['attempt_id'] is! String || safe['request_generation'] is! int) {
+          throw const ProvisioningProtocolException('wifi_request_event', 'missing request identity');
+        }
+        _requestDiagnostics.add(safe);
+        return;
+      }
       if (event['type'] != 'lost') {
         throw const ProvisioningProtocolException('wifi_network_event.type', 'must be lost');
       }
@@ -177,6 +232,7 @@ final class MethodChannelBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
           'wifi_unsupported' => ProvisioningErrorCode.capabilityUnsupported,
           'wifi_join_denied' => ProvisioningErrorCode.systemWifiJoinDenied,
           'wifi_bind_failed' => ProvisioningErrorCode.networkSwitchFailed,
+          'wifi_target_mismatch' => ProvisioningErrorCode.networkSwitchFailed,
           'wifi_security_unsupported' => ProvisioningErrorCode.wifiSecurityUnsupported,
           'invalid_request' => ProvisioningErrorCode.invalidRequest,
           _ => ProvisioningErrorCode.networkInternalError,

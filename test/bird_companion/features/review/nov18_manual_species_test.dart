@@ -4,6 +4,7 @@ import 'package:aves/bird_companion/core/models/photo_models.dart';
 import 'package:aves/bird_companion/core/models/review_models.dart';
 import 'package:aves/bird_companion/core/sync/bird_sync_service.dart';
 import 'package:aves/bird_companion/core/sync/sync_coordinator.dart';
+import 'package:aves/bird_companion/core/sync/pending_operation.dart';
 import 'package:aves/bird_companion/features/gallery/domain/photo_query.dart';
 import 'package:aves/bird_companion/features/review/data/review_api.dart';
 import 'package:aves/bird_companion/features/review/presentation/photo_detail_cubit.dart';
@@ -256,6 +257,9 @@ void main() {
     release.complete();
     await rejected;
     expect(context.cache.keysWithPrefix('album:detail:box-b:'), isEmpty);
-    expect(context.pending.readAll(), isEmpty);
+    final retained = context.pending.readAll().single;
+    expect(retained.deviceId, 'box-a');
+    expect(retained.delivery, PendingOperationDelivery.confirmed);
+    expect(retained.payload, {'version': 1, 'user_species_id': null, 'user_species': null});
   });
 }

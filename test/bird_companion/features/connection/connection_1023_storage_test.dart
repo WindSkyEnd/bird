@@ -110,6 +110,23 @@ void main() {
     await Future.wait([old, next]);
     expect((await store.read(_oldDevice.id))!.baseUri, _newDevice.baseUri);
   });
+
+  test('cancelled endpoint hint cannot overwrite a newer saved endpoint', () async {
+    final cache = _DelayedCache();
+    final repository = ConnectionRepositoryImpl(_Api((uri, expected, token) async => _status(_oldDevice)), cache, KnownDeviceDiscoverySource(() async => []));
+    final token = CancelToken();
+    final old = repository.rememberDynamicAddress(deviceId: _oldDevice.id, baseUri: _oldDevice.baseUri, networkMode: NetworkMode.directAp, cancelToken: token);
+    final rejected = expectLater(old, throwsA(isA<DioException>()));
+    await until(() => cache.started);
+    token.cancel('new endpoint intent');
+    final next = repository.rememberDynamicAddress(deviceId: _oldDevice.id, baseUri: _newDevice.baseUri, networkMode: NetworkMode.infrastructureSta);
+    cache.release.complete();
+    await rejected;
+    await next;
+    final saved = (await repository.savedDevice())!;
+    expect(saved.baseUri, _newDevice.baseUri);
+    expect(saved.networkMode, NetworkMode.infrastructureSta);
+  });
 }
 
 final _oldDevice = DeviceConnection(id: 'bbx-82f41c9e7a3d4b68a1501e21e536c649', name: 'box', baseUri: Uri.parse('http://192.0.2.10:8080'), networkMode: NetworkMode.infrastructureSta);

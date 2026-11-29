@@ -25,6 +25,18 @@ abstract interface class SavedDirectApRecovery {
   Future<bool> restoreSavedDirectApNetwork(String deviceId, String attemptId, CancelToken token, {bool userInitiated = false});
 }
 
+enum PhoneNetworkStage { checkingCurrentNetwork, waitingForSystem, obtainingNetwork, routeReady }
+
+final class DirectApNetworkProgress {
+  const DirectApNetworkProgress(this.attemptId, this.stage);
+  final String attemptId;
+  final PhoneNetworkStage stage;
+}
+
+abstract interface class DirectApNetworkProgressSource {
+  Stream<DirectApNetworkProgress> get phoneNetworkProgress;
+}
+
 abstract interface class BleControlRecovery {
   Future<ProvisioningDeviceInfo> recoverBleControl(String deviceId, CancelToken cancelToken);
 }
@@ -36,7 +48,11 @@ abstract interface class StoppedDirectApCleanup {
 }
 
 final class DirectApRestoreSuspended implements Exception {
-  const DirectApRestoreSuspended();
+  const DirectApRestoreSuspended({this.allowStatusRefresh = false});
+
+  /// An unavailable native request stays blocked, but a later real network
+  /// signal may still read the box's current mode without reopening a picker.
+  final bool allowStatusRefresh;
 }
 
 /// Local readiness only; HTTP identity and authorization must still be verified.

@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:aves/bird_companion/core/models/device_models.dart';
 import 'package:aves/bird_companion/core/network/connectivity_monitor.dart';
 import 'package:aves/bird_companion/core/network/event_client.dart';
+import 'package:aves/bird_companion/core/network/api_exception.dart';
+import 'package:aves/bird_companion/core/session/session_coordinator.dart';
 import 'package:aves/bird_companion/core/session/device_session.dart';
 import 'package:aves/bird_companion/core/session/device_session_cubit.dart';
 import 'package:aves/bird_companion/core/session/session_refresh_coordinator.dart';
 import 'package:aves/bird_companion/features/connection/domain/connection_attempt.dart';
 import 'package:aves/bird_companion/features/connection/domain/connection_repository.dart';
+import 'package:aves/bird_companion/features/connection/domain/provisioning_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,14 +69,14 @@ void main() {
     expect(h.repository.tokens.take(2).every((token) => token.isCancelled), true);
   });
 
-  test('transport replacements share the original recovery deadline', () async {
+  test('repeated unavailable transport signals share the original recovery deadline', () async {
     final h = _Harness();
     h.repository.handler = (_, _) => Completer<DeviceStatus>().future;
     final first = h.session.restoreSavedSession(timeout: const Duration(milliseconds: 160));
     await _until(() => h.repository.calls == 1);
     for (var i = 0; i < 4; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
-      h.network.wifi = i.isOdd;
+      h.network.wifi = false;
       h.network.transport.add(null);
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -206,6 +209,137 @@ void main() {
     expect(h.session.state.isConnected, false);
     expect(h.session.activeAttemptId, isNull);
   });
+
+  test('network returning late gets a full bounded business verification window', () async {
+    final h = _Harness();
+    var ready = false;
+    h.repository.handler = (_, _) => ready ? Future.delayed(const Duration(milliseconds: 90), () => _status) : Completer<DeviceStatus>().future;
+    final first = h.session.restoreSavedSession(timeout: const Duration(milliseconds: 150));
+    await _until(() => h.repository.calls == 1);
+    h.network.events.add(false);
+    await _until(() => h.repository.calls == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    ready = true;
+    h.network.events.add(true);
+    expect(await first, false);
+    await _until(() => h.session.state.isConnected);
+    expect(h.repository.calls, 3);
+  });
+
+  test('late WS after deadline starts one verifier and waits for protected HTTP', () async {
+    final h = _Harness();
+    h.repository.handler = (_, token) => ConnectionAttempt.runFor(token, 'events', () async => throw EventSessionNotReadyException());
+    expect(await h.session.restoreSavedSession(timeout: const Duration(milliseconds: 40)), false);
+    final calls = h.repository.calls;
+    final verified = Completer<DeviceStatus>();
+    h.repository.handler = (_, token) => ConnectionAttempt.runFor(token, 'protected_http', () => verified.future);
+    for (var i = 0; i < 12; i++) {
+      h.events.publish(EventConnectionState.connected);
+    }
+    await _until(() => h.repository.calls > calls);
+    expect(h.repository.calls, calls + 1);
+    expect(h.session.state.isConnected, false, reason: 'a WS signal alone cannot commit business readiness');
+    verified.complete(_status);
+    await _until(() => h.session.state.isConnected);
+  });
+
+  test('WS just before deadline wakes one successor if the active verifier stalls', () async {
+    final h = _Harness();
+    h.repository.handler = (call, _) => call == 1 ? Completer<DeviceStatus>().future : Future.value(_status);
+    final first = h.session.restoreSavedSession(timeout: const Duration(milliseconds: 70));
+    await _until(() => h.repository.calls == 1);
+    h.events.publish(EventConnectionState.connected);
+    expect(await first, false);
+    await _until(() => h.session.state.isConnected);
+    expect(h.repository.calls, 2);
+  });
+
+  test('network restored after disconnected recovers without a lifecycle callback', () async {
+    final h = _Harness();
+    h.repository.handler = (_, _) => Completer<DeviceStatus>().future;
+    final first = h.session.restoreSavedSession(timeout: const Duration(milliseconds: 45));
+    await _until(() => h.repository.calls == 1);
+    h.network.events.add(false);
+    expect(await first, false);
+    await _until(() => h.session.state.phase == DeviceSessionPhase.disconnected);
+    h.repository.handler = null;
+    h.network.events.add(true);
+    await _until(() => h.session.state.isConnected);
+  });
+
+  for (final blocked in ['cancel', 'authorization', 'identity', 'suspended']) {
+    test('$blocked prevents network and WS callbacks from reviving the saved device', () async {
+      final h = _Harness();
+      if (blocked == 'cancel') {
+        await h.session.setConnectedFromStatus(_status);
+        h.session.disconnected('user cancelled', false, 'user_cancel');
+      } else {
+        h.repository.handler = (_, _) async {
+          if (blocked == 'authorization') throw const ApiException(message: 'expired', statusCode: 401);
+          if (blocked == 'suspended') throw const DirectApRestoreSuspended();
+          return DeviceStatus(
+            connection: DeviceConnection(id: 'other-box', name: 'Other', baseUri: _device.baseUri, networkMode: NetworkMode.infrastructureSta),
+            card: const CardStatus(inserted: true),
+          );
+        };
+        expect(await h.session.restoreSavedSession(), false);
+      }
+      final calls = h.repository.calls;
+      h.repository.handler = null;
+      h.network.events.add(false);
+      h.network.events.add(true);
+      h.network.transport.add(null);
+      h.events.publish(EventConnectionState.connected);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(h.repository.calls, calls);
+      expect(await h.session.verifySavedSession(intent: 'foreground_resume'), false);
+      expect(await h.session.verifySavedSession(), true, reason: 'a fresh explicit retry is still allowed');
+    });
+  }
+
+  test('a queued WS wakeup cannot override a newer network intent', () async {
+    final h = _Harness();
+    h.repository.handler = (_, _) => Completer<DeviceStatus>().future;
+    final first = h.session.restoreSavedSession();
+    await _until(() => h.repository.calls == 1);
+    h.events.publish(EventConnectionState.connected);
+    await Future<void>.delayed(Duration.zero);
+    h.session.beginNetworkIntent('switch-box');
+    expect(await first, false);
+    await Future<void>.delayed(Duration.zero);
+    expect(h.repository.calls, 1);
+    expect(h.session.acceptsNetworkIntent('switch-box'), true);
+  });
+
+  test('a read-only status miss still permits recovery on a later network signal', () async {
+    final h = _Harness();
+    h.repository.handler = (_, _) async => throw const DirectApRestoreSuspended(allowStatusRefresh: true);
+    expect(await h.session.restoreSavedSession(), false);
+    h.repository.handler = null;
+    h.network.events.add(true);
+    await _until(() => h.session.state.isConnected);
+  });
+
+  test('a WS successor remains bounded and identical signals do not loop', () async {
+    final h = _Harness();
+    h.repository.handler = (_, _) => Completer<DeviceStatus>().future;
+    expect(await h.session.restoreSavedSession(timeout: const Duration(milliseconds: 30)), false);
+    h.events.publish(EventConnectionState.connected);
+    await _until(() => h.repository.calls == 2);
+    await _until(() => h.session.state.phase == DeviceSessionPhase.disconnected);
+    h.events.publish(EventConnectionState.connected);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(h.repository.calls, 2);
+  });
+
+  test('automatic verification cannot silently select a different saved box', () async {
+    final h = _Harness();
+    await h.session.setConnectedFromStatus(_status);
+    h.repository.saved = DeviceConnection(id: 'new-box', name: 'Other', baseUri: _device.baseUri, networkMode: NetworkMode.infrastructureSta);
+    expect(await h.session.verifySavedSession(intent: 'foreground_resume'), false);
+    expect(h.repository.calls, 0);
+    expect(h.session.state.device?.id, _device.id);
+  });
 }
 
 final _device = DeviceConnection(
@@ -238,7 +372,7 @@ class _Harness {
 
   final network = _Network();
   final repository = _Repository();
-  final events = EventClient();
+  final events = _Events();
   final refresh = SessionRefreshCoordinator();
   final diagnostics = <Map<String, dynamic>>[];
   late final session = DeviceSessionCubit(
@@ -248,8 +382,28 @@ class _Harness {
     refresh,
     transportChanges: network.transport.stream,
     retryDelay: const Duration(milliseconds: 5),
+    recoveryTimeout: const Duration(milliseconds: 180),
     diagnostic: diagnostics.add,
   );
+}
+
+class _Events extends EventClient {
+  final states = StreamController<EventConnectionState>.broadcast();
+  EventConnectionState current = EventConnectionState.disconnected;
+  void publish(EventConnectionState value) {
+    current = value;
+    states.add(value);
+  }
+
+  @override
+  Stream<EventConnectionState> get connectionStates => states.stream;
+  @override
+  EventConnectionState get currentState => current;
+  @override
+  Future<void> dispose() async {
+    await states.close();
+    await super.dispose();
+  }
 }
 
 class _Network extends ConnectivityMonitor {

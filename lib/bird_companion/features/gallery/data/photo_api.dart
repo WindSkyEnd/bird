@@ -12,6 +12,7 @@ import 'package:aves/bird_companion/features/batches/data/batch_api.dart';
 class PhotoApi {
   PhotoApi(this._client);
   final ApiClient _client;
+  int get sessionGeneration => _client.sessionGeneration;
 
   Future<int> projectVersion(String projectId) async {
     final project = await BatchApi(_client).project(projectId);

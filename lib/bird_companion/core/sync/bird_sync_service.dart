@@ -23,6 +23,8 @@ class BirdSyncService {
     this._acceptSyncedReview,
     this._replayBatchReview,
     this._acceptRemoteBatch,
+    this._isDeviceConnected,
+    this._replayReview,
   ]) : _deviceId = deviceId ?? (() => null);
   final ConnectivityMonitor _connectivity;
   final SyncCoordinator _coordinator;
@@ -33,15 +35,34 @@ class BirdSyncService {
   final Future<void> Function(PhotoSummary photo)? _acceptSyncedReview;
   final Future<void> Function(PendingOperation operation)? _replayBatchReview;
   final Future<void> Function(PendingOperation operation)? _acceptRemoteBatch;
+  final bool Function()? _isDeviceConnected;
+  final Future<void> Function(PendingOperation operation)? _replayReview;
   StreamSubscription<bool>? _subscription;
+  StreamSubscription<List<PendingOperation>>? _pendingSubscription;
+  bool _disposed = false;
   Future<SyncResult>? _synchronizing;
   bool _synchronizeAgain = false;
 
   void start() {
-    _subscription ??= _connectivity.onNetworkChanged.where((online) => online).listen((_) => synchronize());
+    _subscription ??= _connectivity.onNetworkChanged.where((online) => online).listen((_) => _requestSynchronization());
+    var known = _coordinator.operations.map((operation) => operation.id).toSet();
+    _pendingSubscription ??= _coordinator.changes.listen((operations) {
+      final ids = operations.map((operation) => operation.id).toSet();
+      final added = ids.difference(known).isNotEmpty;
+      known = ids;
+      if (added) _requestSynchronization();
+    });
+  }
+
+  void _requestSynchronization() {
+    // A journal write can fail before SyncCoordinator can retain a failure.
+    // Background notifications must leave the original durable intent for a
+    // later retry rather than surface an uncaught asynchronous error.
+    unawaited(synchronize().then<void>((_) {}, onError: (Object _, StackTrace _) {}));
   }
 
   Future<SyncResult> synchronize() {
+    if (_disposed) return Future.value(const SyncResult(syncedCount: 0, failedOperations: []));
     final inFlight = _synchronizing;
     if (inFlight != null) {
       _synchronizeAgain = true;
@@ -59,6 +80,7 @@ class BirdSyncService {
     var syncedCount = 0;
     final failedById = <String, PendingOperation>{};
     var remaining = const <PendingOperation>[];
+    var passes = 0;
     do {
       _synchronizeAgain = false;
       final result = await _synchronizeOnce();
@@ -67,7 +89,8 @@ class BirdSyncService {
         failedById[operation.id] = operation;
       }
       remaining = result.remainingOperations;
-    } while (_synchronizeAgain);
+      failedById.removeWhere((id, _) => _coordinator.operation(id) == null);
+    } while (_synchronizeAgain && ++passes < 2 && !_disposed);
     return SyncResult(
       syncedCount: syncedCount,
       failedOperations: failedById.values.toList(growable: false),
@@ -78,7 +101,9 @@ class BirdSyncService {
   Future<SyncResult> _synchronizeOnce() async {
     final activeDeviceId = _deviceId()?.trim();
     final activeBaseUri = _client.baseUri;
-    if (activeDeviceId == null || activeDeviceId.isEmpty || activeBaseUri == null) {
+    final generation = _client.sessionGeneration;
+    bool current() => !_disposed && (_isDeviceConnected?.call() ?? true) && _deviceId()?.trim() == activeDeviceId && _client.baseUri == activeBaseUri && _client.sessionGeneration == generation;
+    if (activeDeviceId == null || activeDeviceId.isEmpty || activeBaseUri == null || !current()) {
       return const SyncResult(
         syncedCount: 0,
         failedOperations: [],
@@ -88,40 +113,55 @@ class BirdSyncService {
       (operation) async {
         switch (operation.type) {
           case PendingOperationType.updateReview:
-            final id = operation.fileId ?? operation.payload['file_id']?.toString() ?? '';
-            if (id.trim().isEmpty) {
-              throw StateError('Offline review is missing file_id.');
+            if (_replayReview != null) {
+              await _replayReview(operation);
+              return;
             }
-            final response = await _client.post(
-              ApiEndpoints.photoDecision.replaceFirst('{fileId}', id),
-              data: _decisionPayload(operation.payload),
-              idempotencyKey: operation.id,
-            );
-            final acceptSyncedReview = _acceptSyncedReview;
-            if (acceptSyncedReview != null) {
-              final authoritativeResponse = response['file'] is Map || response['file_id'] != null
-                  ? response
-                  : await _client.get(
-                      ApiEndpoints.photoDetail.replaceFirst(
-                        '{fileId}',
-                        id,
-                      ),
-                    );
-              final photo = PhotoSummary.fromJson(
-                authoritativeResponse['file'] is Map
-                    ? Map<String, dynamic>.from(
-                        authoritativeResponse['file'] as Map,
-                      )
-                    : authoritativeResponse,
-              );
-              if (photo.id != id || photo.version == null) {
-                throw const ProtocolCompatibilityException(
-                  'decision_response',
-                  '离线审阅回放必须返回同一照片的权威版本',
-                );
+            await _coordinator.serializeProject(operation, () async {
+              final retained = _coordinator.operation(operation.id);
+              if (retained == null) return;
+              if (!current() || _coordinator.hasPredecessor(retained)) throw const SyncDeferred();
+              final id = operation.fileId ?? operation.payload['file_id']?.toString() ?? '';
+              if (id.trim().isEmpty) {
+                throw StateError('Offline review is missing file_id.');
               }
-              await acceptSyncedReview(photo);
-            }
+              await _coordinator.save(retained.copyWith(requestSent: true));
+              if (!current()) throw const SyncDeferred();
+              final response =
+                  retained.reviewReceipt ??
+                  await _client.post(
+                    ApiEndpoints.photoDecision.replaceFirst('{fileId}', id),
+                    data: _decisionPayload(operation.payload),
+                    idempotencyKey: operation.id,
+                  );
+              await _coordinator.save((_coordinator.operation(operation.id) ?? retained).copyWith(reviewReceipt: response));
+              if (!current() && _acceptSyncedReview != null) throw const SyncDeferred();
+              final acceptSyncedReview = _acceptSyncedReview;
+              if (acceptSyncedReview != null) {
+                final authoritativeResponse = response['file'] is Map || response['file_id'] != null
+                    ? response
+                    : await _client.get(
+                        ApiEndpoints.photoDetail.replaceFirst(
+                          '{fileId}',
+                          id,
+                        ),
+                      );
+                final photo = PhotoSummary.fromJson(
+                  authoritativeResponse['file'] is Map
+                      ? Map<String, dynamic>.from(
+                          authoritativeResponse['file'] as Map,
+                        )
+                      : authoritativeResponse,
+                );
+                if (photo.id != id || photo.version == null) {
+                  throw const ProtocolCompatibilityException(
+                    'decision_response',
+                    '离线审阅回放必须返回同一照片的权威版本',
+                  );
+                }
+                await acceptSyncedReview(photo);
+              }
+            });
             return;
           case PendingOperationType.batchReview:
             if (!operation.isProjectVersionBatch) throw const PendingOperationConflict('旧版批量记录未注明项目版本作用域，已保留修改，请核对后重新确认');
@@ -138,7 +178,7 @@ class BirdSyncService {
         }
       },
       canSynchronize: (operation) => operation.deviceId == activeDeviceId,
-      canContinue: () => _deviceId()?.trim() == activeDeviceId && _client.baseUri == activeBaseUri,
+      canContinue: current,
     );
     if (result.syncedCount > 0 || result.failedOperations.isNotEmpty) {
       _dataChanges?.publish(
@@ -206,7 +246,11 @@ class BirdSyncService {
     return true;
   }
 
-  Future<void> dispose() async => _subscription?.cancel();
+  Future<void> dispose() async {
+    _disposed = true;
+    await _subscription?.cancel();
+    await _pendingSubscription?.cancel();
+  }
 }
 
 const _decisionWireFields = <String>{

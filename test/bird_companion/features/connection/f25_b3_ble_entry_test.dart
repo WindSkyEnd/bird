@@ -12,6 +12,7 @@ import 'package:aves/bird_companion/features/connection/domain/provisioning_repo
 import 'package:aves/bird_companion/features/connection/presentation/connection_page.dart';
 import 'package:aves/bird_companion/features/connection/presentation/direct_ap_handoff_cubit.dart';
 import 'package:aves/bird_companion/features/settings/presentation/pages/network_settings_page.dart';
+import 'package:aves/bird_companion/features/settings/presentation/settings_showcase_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,85 @@ import '../../nov18_navigation_test_support.dart';
 import 'fakes/reusable_provisioning_repository.dart';
 
 void main() {
+  testWidgets('device settings opens one network page and reads status without disturbing STA business', (tester) async {
+    final repository = _Repository();
+    await repository.connect(firstBleDevice);
+    repository.pendingStatus = Completer<ProvisioningNetworkStatus>();
+    final deps = _Dependencies(repository);
+    final observer = B4RouteObserver();
+    addTearDown(() async {
+      await repository.dispose();
+      await deps.close();
+    });
+    final original = deps.deviceSessionCubit.state.device;
+    await pumpB4(tester, const SettingsShowcasePage(embedded: true), deps, observers: [observer]);
+    final entry = find.byKey(const Key('showcase-network-settings'));
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    final pushes = observer.pushes.length;
+    for (var i = 0; i < 10; i++) {
+      await tester.tap(entry, warnIfMissed: false);
+    }
+    await tester.pumpAndSettle();
+    expect(observer.pushes.length, pushes + 1);
+    expect(find.byType(NetworkSettingsPage), findsOneWidget);
+    expect(find.text('正在读取盒子网络状态，读取完成后可选择网络。'), findsOneWidget);
+    expect(repository.calls.where((call) => call == 'getNetworkStatus'), hasLength(1));
+    expect(deps.deviceSessionCubit.state.device, same(original));
+    expect(deps.verifications, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.pendingStatus!.complete(repository.networkStatus!);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+  for (final timeout in [false, true]) {
+    testWidgets('change-network shows immediate feedback and ${timeout ? 'times out safely' : 'opens only one route'} during scan cleanup', (tester) async {
+      final repository = _Repository();
+      final deps = _Dependencies(repository);
+      final observer = B4RouteObserver();
+      addTearDown(() async {
+        await repository.dispose();
+        await deps.close();
+      });
+      await pumpB4(
+        tester,
+        ConnectionPage(entryMode: ConnectionEntryMode.addOrSwitch, provisioningRepository: repository),
+        deps,
+        observers: [observer],
+        routes: (settings) => BirdAppRouter.onGenerateRoute(settings, provisioningRepository: repository),
+      );
+      final original = deps.deviceSessionCubit.state.device;
+      repository.pendingStop = Completer<void>();
+      final button = find.byKey(const Key('current-business-change-network'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        await tester.tap(button, warnIfMissed: false);
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(find.text('正在打开网络设置…'), findsOneWidget);
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      expect(observer.count(BirdRoutes.settingsNetwork), 0);
+      if (timeout) {
+        await tester.pump(const Duration(seconds: 9));
+        await tester.pumpAndSettle();
+        expect(find.text('打开网络设置暂未完成，请重试。当前业务连接保持原状。'), findsOneWidget);
+        expect(tester.widget<TextButton>(button).onPressed, isNotNull);
+      }
+      repository.pendingStop!.complete();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(observer.count(BirdRoutes.settingsNetwork), timeout ? 0 : 1);
+      expect(deps.deviceSessionCubit.state.device, same(original));
+      expect(deps.verifications, 0);
+      repository.pendingStop = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
   for (final recover in [true, false]) {
     testWidgets('current STA business card directly opens ${recover ? 'BLE recovery' : 'network settings'} once', (tester) async {
       final repository = _Repository();
@@ -143,6 +223,23 @@ class _Repository extends ReusableProvisioningRepository implements BleControlRe
   int recoveries = 0;
   CancelToken? token;
   final result = Completer<ProvisioningDeviceInfo>();
+  Completer<void>? pendingStop;
+  Completer<ProvisioningNetworkStatus>? pendingStatus;
+  @override
+  Future<ProvisioningNetworkStatus> getNetworkStatus() {
+    if (pendingStatus != null) {
+      calls.add('getNetworkStatus');
+      return pendingStatus!.future;
+    }
+    return super.getNetworkStatus();
+  }
+
+  @override
+  Future<void> stopDiscovery() async {
+    await pendingStop?.future;
+    await super.stopDiscovery();
+  }
+
   _Repository() {
     owner = null;
     networkStatus = ProvisioningEvent.fromJson(Map<String, dynamic>.from(jsonDecode(File('test/contracts/fixtures/ble-network-status.rc4.json').readAsStringSync()) as Map)).payload as ProvisioningNetworkStatus;

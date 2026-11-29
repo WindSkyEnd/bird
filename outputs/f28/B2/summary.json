@@ -1,0 +1,50 @@
+{
+  "batch": "F28-B2",
+  "head": "43998f925d7a5d619408475498b427bacdc1918b",
+  "generated_at_utc": "2026-11-29T19:30:23.5389201+08:00",
+  "input": "F28-B1 working tree",
+  "dart": {
+    "regression": {
+      "success": true,
+      "passed": 693,
+      "failed": 0,
+      "skipped": 2,
+      "skip_names": [
+        "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure"
+      ]
+    },
+    "focused": {
+      "success": true,
+      "passed": 83,
+      "failed": 0,
+      "skipped": 0,
+      "skip_names": []
+    }
+  },
+  "native_suites": [
+    {
+      "name": "deckers.thibault.aves.BirdBoxWifiRequestTest",
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "name": "deckers.thibault.aves.BirdBoxWifiSsidTest",
+      "tests": 18,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "native_passed": 29,
+  "static_analysis": "no_issues",
+  "real_http_fixture": "passed_and_stopped",
+  "real_python_backend": "not_configured",
+  "online_adb_devices": 0,
+  "oem_selector_tests": "not_run",
+  "a02_status": "awaiting_real_device_evidence",
+  "new_apk_built": false,
+  "committed": false
+}

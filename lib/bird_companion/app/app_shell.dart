@@ -64,7 +64,7 @@ class _BirdAppShellState extends State<BirdAppShell> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed && _leftForeground) {
       _leftForeground = false;
       final dependencies = BirdCompanionScope.maybeOf(context);
-      if (dependencies?.deviceSessionCubit.provisioningHandoffActive == false) unawaited(dependencies!.deviceSessionCubit.verifySavedSession());
+      if (dependencies?.deviceSessionCubit.provisioningHandoffActive == false) unawaited(dependencies!.deviceSessionCubit.verifySavedSession(intent: 'foreground_resume'));
     }
   }
 

@@ -42,7 +42,6 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
   final String? Function() _deviceId;
   final void Function(Iterable<String>)? _invalidateReviewVersions;
   final bool Function()? _isDeviceConnected;
-  final _batchWrites = <_PhotoScope, Future<void>>{};
   final _reads = <(_PhotoScope, String), _PhotoRead>{};
   final _invalidations = <_PhotoScope, Future<void>>{};
   final _handledChanges = Expando<Set<_PhotoScope>>();
@@ -335,16 +334,12 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
   }
 
   Future<T> _serializeBatch<T>(_PhotoScope scope, Future<T> Function() action) async {
-    final previous = _batchWrites[scope] ?? Future<void>.value();
-    final result = previous.then((_) => action());
-    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    unawaited(_batchWrites[scope] = tail);
-    try {
-      return await result;
-    } finally {
-      if (identical(_batchWrites[scope], tail)) unawaited(_batchWrites.remove(scope));
-    }
+    final deviceId = _activeDeviceId;
+    if (deviceId == null) throw StateError('没有可用于隔离修改的设备身份');
+    return _pending.serializeProject(deviceId, scope.$2, action);
   }
+
+  Future<bool> _businessAvailable() async => _isDeviceConnected?.call() ?? await _connectivity.hasNetwork;
 
   String _projectVersionKey(_PhotoScope scope) => 'album:project-version:${scope.$1}:${scope.$2}';
 
@@ -382,11 +377,13 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
   }
 
   Future<int> _readProjectVersion(_PhotoScope scope, String deviceId) async {
+    final generation = _api.sessionGeneration;
     try {
-      if (await _connectivity.hasNetwork) {
+      if (await _businessAvailable()) {
         _ensureBatchScope(scope, deviceId);
         final version = await _api.projectVersion(scope.$2);
         _ensureBatchScope(scope, deviceId);
+        if (_api.sessionGeneration != generation) throw const SyncDeferred();
         await _rememberProjectVersion(scope, version);
         return version;
       }
@@ -440,7 +437,7 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
     await _pending.save(operation);
     _ensureBatchScope(scope, deviceId);
     try {
-      if (await _connectivity.hasNetwork) {
+      if (await _businessAvailable()) {
         final result = await _submitBatch(operation, scope, deviceId);
         return BatchOperationOutcome(succeededIds: result.succeededIds, failed: {...failed, ...result.failed}, projectVersion: result.projectVersion);
       }
@@ -493,7 +490,7 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
       _ensureBatchScope(scope, deviceId);
       final retained = _pending.read(operation.id);
       if (retained == null) return; // An in-flight online submission finished.
-      if (retained.status == PendingOperationStatus.conflict) throw PendingOperationConflict(retained.failureReason ?? '请重新确认批量修改');
+      if (retained.status == PendingOperationStatus.conflict && !(retained.batchReceipt != null && !retained.receiptApplied)) throw PendingOperationConflict(retained.failureReason ?? '请重新确认批量修改');
       final outcome = await _submitBatch(retained, scope, deviceId);
       if (outcome.failed.isNotEmpty) throw const PendingOperationConflict('部分照片未修改，已保留失败项，请核对后重新确认');
     });
@@ -501,6 +498,10 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
 
   Future<BatchOperationOutcome> _submitBatch(PendingOperation operation, _PhotoScope scope, String deviceId) async {
     _ensureBatchScope(scope, deviceId);
+    final generation = _api.sessionGeneration;
+    if (_pending.hasPredecessor(operation) || !await _businessAvailable()) throw const SyncDeferred();
+    _ensureBatchScope(scope, deviceId);
+    if (_api.sessionGeneration != generation) throw const SyncDeferred();
     final payload = operation.payload;
     final version = ProtocolValidation.optionalNonNegativeInt(payload, 'version');
     if (!operation.isProjectVersionBatch || version == null || operation.version != version) throw const PendingOperationConflict('批量记录的版本作用域或参数不完整，未重放');
@@ -513,6 +514,9 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
       operation = operation.copyWith(requestSent: true);
       await _pending.save(operation);
       _ensureBatchScope(scope, deviceId);
+      if (_api.sessionGeneration != generation || !await _businessAvailable()) throw const SyncDeferred();
+      _ensureBatchScope(scope, deviceId);
+      if (_api.sessionGeneration != generation) throw const SyncDeferred();
       outcome = await _api.batchOperation(scope.$2, ids, payload['operation'] as String, version: version, value: payload['value'], idempotencyKey: operation.id);
       if (outcome.projectVersion! < version) throw const ProtocolCompatibilityException('project.version', '批量回包版本早于请求版本');
       operation = operation.copyWith(
@@ -521,14 +525,23 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
         failureReason: outcome.failed.isEmpty ? null : '部分照片未修改，已保留失败项，请核对后重新确认',
       );
       await _pending.save(operation);
-      await _advanceUnsentBatchVersions(operation, outcome.projectVersion!);
     }
-    await _rememberProjectVersion(scope, outcome.projectVersion!);
+    // Repair the dependent versions even if the app stopped after persisting
+    // the receipt and before releasing the next unsent intent.
+    await _advanceUnsentBatchVersions(operation, outcome.projectVersion!);
     _ensureBatchScope(scope, deviceId);
+    if (_api.sessionGeneration != generation || !await _businessAvailable()) throw const SyncDeferred();
+    _ensureBatchScope(scope, deviceId);
+    if (_api.sessionGeneration != generation) throw const SyncDeferred();
+    await _rememberProjectVersion(scope, outcome.projectVersion!);
     // A saved receipt may predate another confirmed user action. Cache repair
     // reads current box state; it must not reapply the old action locally.
-    await _refreshBatchPhotos(scope, deviceId, outcome.succeededIds, action: repairingReceipt ? null : payload['operation'] as String, value: repairingReceipt ? null : payload['value']);
-    if (outcome.failed.isEmpty) await _pending.remove(operation.id);
+    await _refreshBatchPhotos(scope, deviceId, outcome.succeededIds, action: repairingReceipt ? null : payload['operation'] as String, value: repairingReceipt ? null : payload['value'], confirmed: operation);
+    if (outcome.failed.isEmpty) {
+      await _pending.remove(operation.id);
+    } else {
+      await _pending.save(operation.copyWith(receiptApplied: true));
+    }
     return outcome;
   }
 
@@ -576,7 +589,7 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
     });
   }
 
-  Future<void> _refreshBatchPhotos(_PhotoScope scope, String deviceId, List<String> ids, {String? action, Object? value}) async {
+  Future<void> _refreshBatchPhotos(_PhotoScope scope, String deviceId, List<String> ids, {String? action, Object? value, PendingOperation? confirmed}) async {
     _ensureBatchScope(scope, deviceId);
     await invalidateLocalQueries(scope.$2);
     _invalidateReviewVersions?.call(ids);
@@ -601,6 +614,21 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
       // authoritative photo versions in a shared cached page.
       for (final snapshot in snapshots) {
         final id = snapshot.photo.id;
+        if (confirmed != null) {
+          for (final pending in _pending.readAll()) {
+            if (pending.type == PendingOperationType.updateReview &&
+                pending.deviceId == deviceId &&
+                pending.projectId == scope.$2 &&
+                pending.fileId == id &&
+                !pending.requestSent &&
+                pending.reviewReceipt == null &&
+                pending.status != PendingOperationStatus.conflict &&
+                pending.version == snapshot.photo.version! - 1 &&
+                !pending.createdAt.isBefore(confirmed.createdAt)) {
+              await _pending.save(pending.copyWith(version: snapshot.photo.version, payload: {...pending.payload, 'version': snapshot.photo.version}));
+            }
+          }
+        }
         final detailKey = 'album:detail:${scope.$1}:$id';
         final current = _cache.read<Map>(detailKey);
         final currentFile = current?['file'];

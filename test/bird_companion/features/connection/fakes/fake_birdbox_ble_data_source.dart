@@ -13,6 +13,7 @@ final class FakeBirdBoxBleDataSource implements BirdBoxBleDataSource {
   final StreamController<ProvisioningEvent> _eventController = StreamController.broadcast();
   final StreamController<void> _disconnectController = StreamController.broadcast();
   final List<BleCommandRequest> requests = [];
+  Future<void> Function(BleCommandRequest)? beforeCommand;
 
   bool _connected = false;
   bool _subscribed = false;
@@ -88,6 +89,7 @@ final class FakeBirdBoxBleDataSource implements BirdBoxBleDataSource {
     _ensureConnected();
     if (request.isAsynchronous && !_subscribed) throw StateError('Required notifications must be subscribed before asynchronous commands');
     requests.add(request);
+    await beforeCommand?.call(request);
     final queued = _responses[request.type];
     if (queued == null || queued.isEmpty) throw StateError('No fake response queued for ${request.type.wireValue}');
     final result = queued.removeAt(0);

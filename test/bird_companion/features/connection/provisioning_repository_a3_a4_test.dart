@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:aves/bird_companion/features/connection/data/direct_ap_pending_store.dart';
 import 'package:aves/bird_companion/features/connection/data/direct_ap_profile_store.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_repository.dart';
+import 'package:aves/bird_companion/features/connection/domain/connection_cancellation.dart';
 import 'package:aves/bird_companion/features/connection/presentation/provisioning_cubit.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -38,6 +39,149 @@ const _scanRequest = '10000000-0000-4000-8000-000000000004';
 const _staRequest = '10000000-0000-4000-8000-000000000005';
 
 void main() {
+  group('F28 B1 saved AP mode reconciliation', () {
+    for (final readable in [true, false]) {
+      test('F28 B2 explicit manual rescue ${readable ? 'binds the actual association' : 'keeps public verification when SSID is unreadable'} without a selector', () async {
+        final h = await _Harness.create();
+        addTearDown(h.close);
+        await h.connect();
+        await h.authorize();
+        await h.completeDirectApExchange();
+        h.wifi.clearQueuedJoinResults();
+        if (readable) h.wifi.currentNetwork = const BirdBoxWifiNetwork(handle: 'manual-route', ssid: 'BirdBox-82F41C9E');
+        final requests = h.ble.requests.length;
+        expect(
+          await h.repository.prepareDirectApNetwork(
+            ProvisioningCompletion(deviceId: _deviceId, baseUri: h.baseUri, networkMode: ProvisioningNetworkMode.directAp),
+            operationId: 'op_direct_ap_setup',
+            attemptId: 'manual',
+            cancelToken: CancelToken(),
+            manualRescue: true,
+          ),
+          true,
+        );
+        expect(h.wifi.requestedSsids, isEmpty);
+        expect(h.ble.requests.length, requests);
+        expect(h.wifi.boundNetwork?.handle, readable ? 'manual-route' : null);
+      });
+    }
+    for (final explicitRetry in [false, true]) {
+      test('F28 B2 manual AP association resumes after ${explicitRetry ? 'cancellation and explicit retry' : 'picker failure'} without new network commands', () async {
+        final h = await _Harness.create();
+        addTearDown(h.close);
+        await h.connect();
+        await h.authorize();
+        await h.completeDirectApExchange();
+        h.wifi.clearQueuedJoinResults();
+        h.wifi.queueJoinResult(const WifiJoinResult(outcome: WifiJoinOutcome.unavailable));
+        h.ble.queueResponse(BleCommandType.getNetworkStatus, _event(ProvisioningEventType.networkStatus, _scanRequest, _staStatus(h.baseUri, mode: 'ap')));
+        await expectLater(h.repository.restoreSavedDirectApNetwork(_deviceId, 'failed', CancelToken()), throwsA(isA<ProvisioningException>()));
+        if (explicitRetry) await h.repository.releaseDirectApNetwork('failed', reason: 'cancelled');
+        h.wifi.currentNetwork = const BirdBoxWifiNetwork(handle: 'system-manual', ssid: 'BirdBox-82F41C9E');
+        final requests = h.ble.requests.length;
+        expect(await h.repository.restoreSavedDirectApNetwork(_deviceId, 'retry', CancelToken(), userInitiated: explicitRetry), true);
+        expect(h.wifi.requestedSsids, hasLength(1));
+        expect(h.wifi.boundNetwork?.handle, 'system-manual');
+        expect(h.ble.requests.length, requests);
+        expect(h.repository.directApConnection.phase.name, 'validating');
+      });
+    }
+    for (final mode in ['sta', 'busy', 'ap']) {
+      test('failed old AP reads actual $mode state without changing box networks', () async {
+        final addresses = <Uri>[];
+        final h = await _Harness.create(
+          rememberAddress: (id, uri, mode, {cancelToken}) async {
+            cancelToken?.throwIfCancellationRequested();
+            expect(id, _deviceId);
+            expect(mode, ProvisioningNetworkMode.infrastructureSta);
+            addresses.add(uri);
+          },
+        );
+        addTearDown(h.close);
+        await h.connect();
+        await h.authorize();
+        await h.completeDirectApExchange();
+        h.wifi.clearQueuedJoinResults();
+        h.wifi.queueJoinResult(const WifiJoinResult(outcome: WifiJoinOutcome.unavailable));
+        h.ble.queueResponse(BleCommandType.getNetworkStatus, _event(ProvisioningEventType.networkStatus, _scanRequest, _staStatus(h.baseUri, mode: mode)));
+        final before = h.ble.requests.length;
+        if (mode == 'sta') {
+          expect(await h.repository.restoreSavedDirectApNetwork(_deviceId, 'stale-ap', CancelToken()), true);
+          expect(addresses, [h.baseUri]);
+        } else {
+          await expectLater(h.repository.restoreSavedDirectApNetwork(_deviceId, 'stale-ap', CancelToken()), throwsA(isA<ProvisioningException>()));
+          expect(addresses, isEmpty);
+        }
+        expect(h.ble.requests.skip(before).map((r) => r.type), [BleCommandType.getNetworkStatus]);
+        expect(h.wifi.requestedSsids, hasLength(1));
+        expect(h.wifi.boundNetwork, isNull);
+      });
+    }
+
+    test('blocked automatic join can later discover STA without another system request', () async {
+      final addresses = <Uri>[];
+      final h = await _Harness.create(rememberAddress: (_, uri, mode, {cancelToken}) async => addresses.add(uri));
+      addTearDown(h.close);
+      await h.connect();
+      await h.authorize();
+      await h.completeDirectApExchange();
+      h.wifi.clearQueuedJoinResults();
+      h.wifi.queueJoinResult(const WifiJoinResult(outcome: WifiJoinOutcome.unavailable));
+      h.ble.queueResponse(BleCommandType.getNetworkStatus, _event(ProvisioningEventType.networkStatus, _scanRequest, _staStatus(h.baseUri, mode: 'ap')));
+      await expectLater(h.repository.restoreSavedDirectApNetwork(_deviceId, 'old-ap', CancelToken()), throwsA(isA<ProvisioningException>()));
+      h.ble.queueResponse(BleCommandType.getNetworkStatus, _event(ProvisioningEventType.networkStatus, _staRequest, _staStatus(h.baseUri)));
+      expect(await h.repository.restoreSavedDirectApNetwork(_deviceId, 'network-back', CancelToken()), true);
+      expect(addresses, [h.baseUri]);
+      expect(h.wifi.requestedSsids, hasLength(1));
+    });
+
+    for (final cancel in [false, true]) {
+      test('${cancel ? 'cancellation' : 'deadline'} rejects a late STA response', () async {
+        final addresses = <Uri>[];
+        final h = await _Harness.create(
+          savedNetworkRefreshTimeout: const Duration(milliseconds: 50),
+          rememberAddress: (_, uri, mode, {cancelToken}) async => addresses.add(uri),
+        );
+        addTearDown(h.close);
+        await h.connect();
+        await h.authorize();
+        await h.completeDirectApExchange();
+        h.wifi.clearQueuedJoinResults();
+        final gate = Completer<void>(), entered = Completer<void>();
+        h.ble.beforeCommand = (request) async {
+          if (request.type != BleCommandType.getNetworkStatus) return;
+          entered.complete();
+          await gate.future;
+        };
+        h.wifi.queueJoinResult(const WifiJoinResult(outcome: WifiJoinOutcome.unavailable));
+        h.ble.queueResponse(BleCommandType.getNetworkStatus, _event(ProvisioningEventType.networkStatus, _scanRequest, _staStatus(h.baseUri)));
+        final token = CancelToken();
+        final future = h.repository.restoreSavedDirectApNetwork(_deviceId, 'old-ap', token);
+        final rejected = expectLater(future, throwsA(cancel ? isA<DioException>() : isA<ProvisioningException>()));
+        await entered.future;
+        if (cancel) token.cancel('user cancelled');
+        await rejected.timeout(const Duration(seconds: 1));
+        gate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(addresses, isEmpty);
+      });
+    }
+
+    test('explicit system denial never runs mode fallback', () async {
+      final h = await _Harness.create();
+      addTearDown(h.close);
+      await h.connect();
+      await h.authorize();
+      await h.completeDirectApExchange();
+      h.wifi.clearQueuedJoinResults();
+      h.wifi.queueJoinResult(const WifiJoinResult(outcome: WifiJoinOutcome.systemDenied));
+      final before = h.ble.requests.length;
+      await expectLater(h.repository.restoreSavedDirectApNetwork(_deviceId, 'denied', CancelToken()), throwsA(isA<ProvisioningException>()));
+      await expectLater(h.repository.restoreSavedDirectApNetwork(_deviceId, 'auto', CancelToken()), throwsA(isA<DirectApRestoreSuspended>()));
+      expect(h.ble.requests.length, before);
+      expect(h.wifi.requestedSsids, hasLength(1));
+    });
+  });
   test('T1 B5 real repository rediscovery observes owner and preserves online AP', () async {
     final harness = await _Harness.create();
     addTearDown(harness.close);
@@ -874,7 +1018,14 @@ final class _Harness {
   final MemorySecureSessionStore credentials;
   final ProvisioningRepositoryImpl repository;
 
-  static Future<_Harness> create({MemorySecureSessionStore? credentialStore, String httpDeviceId = _deviceId, DirectApProfileStore? profileStore, String bleDeviceId = _deviceId}) async {
+  static Future<_Harness> create({
+    MemorySecureSessionStore? credentialStore,
+    String httpDeviceId = _deviceId,
+    DirectApProfileStore? profileStore,
+    String bleDeviceId = _deviceId,
+    Duration savedNetworkRefreshTimeout = const Duration(seconds: 10),
+    Future<void> Function(String, Uri, ProvisioningNetworkMode, {CancelToken? cancelToken})? rememberAddress,
+  }) async {
     final server = MockBoxServer(
       logRequests: false,
       deviceId: httpDeviceId,
@@ -912,6 +1063,8 @@ final class _Harness {
       ),
       credentialStore: credentials,
       directApProfileStore: profileStore,
+      rememberDynamicAddress: rememberAddress,
+      savedNetworkRefreshTimeout: savedNetworkRefreshTimeout,
       healthApi: HealthApi(client),
       pairingApi: PairingApi(client),
       requestIds: _SequenceRequestIdFactory(const [
@@ -1048,6 +1201,14 @@ final class _Harness {
     await client.dispose();
     await server.close();
   }
+}
+
+Map<String, dynamic> _staStatus(Uri uri, {String mode = 'sta'}) {
+  final payload = Map<String, dynamic>.from(_fixture('ble-network-status.rc4.json')['payload'] as Map);
+  if (mode != 'ap') {
+    payload.addAll({'active_mode': 'infrastructure_sta', 'desired_mode': 'infrastructure_sta', 'operation_state': 'sta_connected', 'base_uri': uri.toString(), 'busy': mode == 'busy'});
+  }
+  return payload;
 }
 
 ProvisioningEvent _event(

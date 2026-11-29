@@ -92,6 +92,23 @@ final class ConnectionAttemptRecorder {
         'previous_state',
         'next_state',
         'connection_state',
+        'request_generation',
+        'entry_point',
+        'active_mode',
+        'desired_mode',
+        'base_uri_present',
+        'disabled_reason',
+        'link_address_count',
+        'has_ipv4',
+        'security',
+        'target_hash',
+        'target_utf8_bytes',
+        'candidate_read_status',
+        'candidate_frequency_mhz',
+        'ssid_match',
+        'component',
+        'source',
+        'release_reason',
       }.contains(entry.key)) {
         safe[entry.key] = entry.value;
       }

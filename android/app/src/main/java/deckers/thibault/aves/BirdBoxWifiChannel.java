@@ -15,10 +15,13 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.LinkProperties;
+import android.net.wifi.ScanResult;
 import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -34,6 +37,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.EventChannel;
@@ -66,6 +73,32 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
     @Nullable private String requestedSsid;
     private long requestGeneration;
     private boolean disposed;
+    @Nullable private RequestTrace requestTrace;
+    @Nullable private Runnable joinDeadline;
+
+    private static final class RequestTrace {
+        final long generation, startedAt = SystemClock.elapsedRealtime();
+        final String attemptId, ssid, security;
+        RequestTrace(long generation, String attemptId, String ssid, String security) {
+            this.generation = generation;
+            this.attemptId = attemptId == null ? "native-" + generation : attemptId;
+            this.ssid = ssid;
+            this.security = security;
+        }
+        Map<String, Object> event(String name) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("type", "request");
+            result.put("event", name);
+            result.put("attempt_id", attemptId);
+            result.put("request_generation", generation);
+            result.put("elapsed_ms", SystemClock.elapsedRealtime() - startedAt);
+            result.put("timeout_ms", JOIN_TIMEOUT_MS);
+            result.put("security", security);
+            result.put("target_utf8_bytes", ssid.getBytes(StandardCharsets.UTF_8).length);
+            result.put("target_hash", ssidHash(ssid));
+            return result;
+        }
+    }
 
     BirdBoxWifiChannel(
             @NonNull Activity activity,
@@ -114,8 +147,12 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
                 return;
             case "openWifiSettings":
                 try {
-                    activity.startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
-                    result.success(null);
+                    Intent intent = new Intent(Settings.ACTION_WIFI_SETTINGS);
+                    android.content.ComponentName component = intent.resolveActivity(activity.getPackageManager());
+                    activity.startActivity(intent);
+                    Map<String, Object> opened = new LinkedHashMap<>();
+                    opened.put("component", component == null ? "unknown" : component.flattenToShortString());
+                    result.success(opened);
                 } catch (Exception error) {
                     result.error("wifi_settings_unavailable", "Open WLAN settings manually.", null);
                 }
@@ -125,6 +162,9 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
                 return;
             case "joinDirectAp":
                 joinDirectAp(call, result);
+                return;
+            case "reuseCurrentNetwork":
+                reuseCurrentNetwork(call, result);
                 return;
             case "bindProcessToNetwork":
                 bindProcessToNetwork(call, result);
@@ -195,7 +235,7 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
             result.success(response);
             return;
         }
-        if (!isLocationEnabled()) {
+        if (isLocationDisabled()) {
             response.put("reason", "location_disabled");
             result.success(response);
             return;
@@ -233,14 +273,14 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
         return value;
     }
 
-    private boolean isLocationEnabled() {
+    private boolean isLocationDisabled() {
         try {
             final LocationManager manager = (LocationManager) activity.getSystemService(Context.LOCATION_SERVICE);
-            if (manager == null) return true;
-            return LocationManagerCompat.isLocationEnabled(manager);
+            if (manager == null) return false;
+            return !LocationManagerCompat.isLocationEnabled(manager);
         } catch (RuntimeException error) {
             // Diagnostics must not fail when the setting is unreadable.
-            return true;
+            return false;
         }
     }
 
@@ -378,6 +418,152 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
         }
     }
 
+    static String ssidHash(String ssid) {
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(ssid.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte value : bytes) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    @Nullable static String associationSsid(@Nullable String raw) {
+        if (raw == null || raw.isEmpty() || "<unknown ssid>".equals(raw) || "0x".equals(raw)) return null;
+        // Whitespace is part of an SSID. Strip Android's quotes, never trim.
+        return raw.length() >= 2 && raw.startsWith("\"") && raw.endsWith("\"") ? raw.substring(1, raw.length() - 1) : raw;
+    }
+
+    private void emitTrace(RequestTrace trace, String name, @Nullable Map<String, Object> details) {
+        final EventChannel.EventSink sink = networkEventsSink;
+        if (sink == null || disposed) return;
+        final Map<String, Object> event = trace.event(name);
+        if (details != null) event.putAll(details);
+        mainHandler.post(() -> {
+            if (!disposed && sink == networkEventsSink) sink.success(event);
+        });
+    }
+
+    private void candidateSnapshot(RequestTrace trace) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        try {
+            if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                fields.put("candidate_read_status", "permission_unavailable");
+            } else if (isLocationDisabled()) {
+                fields.put("candidate_read_status", "location_disabled");
+            } else {
+                WifiManager manager = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                List<ScanResult> scans = manager == null ? null : manager.getScanResults();
+                if (scans == null) fields.put("candidate_read_status", "unavailable");
+                else {
+                    int count = 0;
+                    for (ScanResult scan : scans) if (trace.ssid.equals(scan.SSID)) {
+                        count++;
+                        fields.put("candidate_frequency_mhz", scan.frequency);
+                    }
+                    fields.put("candidate_count", count);
+                    if (count != 1) fields.remove("candidate_frequency_mhz");
+                    fields.put("candidate_read_status", "cached_scan");
+                }
+            }
+        } catch (SecurityException error) {
+            fields.put("candidate_read_status", "permission_unavailable");
+        } catch (RuntimeException error) {
+            fields.put("candidate_read_status", "unavailable");
+        }
+        // A cached scan is evidence of visibility only, not the system selector
+        // contents or approval. This code never starts a scan or requests access.
+        emitTrace(trace, "wifi_candidate_snapshot", fields);
+    }
+
+    @Nullable private String networkSsid(Network network) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || connectivityManager == null) return null;
+        try {
+            NetworkCapabilities caps = connectivityManager.getNetworkCapabilities(network);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null;
+            if (caps.getTransportInfo() instanceof WifiInfo) return associationSsid(((WifiInfo) caps.getTransportInfo()).getSSID());
+        } catch (RuntimeException ignored) { }
+        return null;
+    }
+
+    @Nullable private Network exactCurrentNetwork(String ssid) {
+        if (connectivityManager == null) return null;
+        List<Network> wifi = new ArrayList<>();
+        Network[] all = connectivityManager.getAllNetworks();
+        for (Network network : all) {
+            NetworkCapabilities caps = connectivityManager.getNetworkCapabilities(network);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+            wifi.add(network);
+            if (ssid.equals(networkSsid(network))) return network;
+        }
+        // On devices redacting transportInfo, the completed WifiManager
+        // association is attributable only when there is exactly one Wi-Fi.
+        if (wifi.size() == 1 && networkSsid(wifi.get(0)) == null) {
+            WifiManager manager = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            WifiInfo info = manager == null ? null : manager.getConnectionInfo();
+            if (info != null && info.getNetworkId() >= 0 && info.getSupplicantState() == android.net.wifi.SupplicantState.COMPLETED && ssid.equals(associationSsid(info.getSSID()))) return wifi.get(0);
+        }
+        return null;
+    }
+
+    private void reuseCurrentNetwork(MethodCall call, MethodChannel.Result result) {
+        String ssid = call.argument("ssid");
+        if (ssid == null || ssid.isEmpty()) {
+            result.error("invalid_request", "SSID is required.", null);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || connectivityManager == null) { result.success(null); return; }
+        final Network current;
+        try { current = exactCurrentNetwork(ssid); }
+        catch (RuntimeException error) { result.success(null); return; }
+        if (current == null) { result.success(null); return; }
+        synchronized (stateLock) {
+            if (current.equals(requestedNetwork) && networkCallback != null && pendingJoinResult == null) {
+                result.success(networkResult(current, ssid));
+                return;
+            }
+        }
+        releaseNetwork(false);
+        final long generation;
+        synchronized (stateLock) { generation = ++requestGeneration; }
+        final RequestTrace trace = new RequestTrace(generation, call.argument("attemptId"), ssid, "existing_association");
+        final ConnectivityManager.NetworkCallback observer = new ConnectivityManager.NetworkCallback() {
+            @Override public void onLost(@NonNull Network network) {
+                synchronized (stateLock) {
+                    if (isStaleCallback(this, generation) || !current.equals(network)) return;
+                    requestedNetwork = null;
+                    unbindProcess();
+                }
+                emitTrace(trace, "wifi_network_lost", null);
+                emitNetworkLost(Long.toUnsignedString(network.getNetworkHandle()), ssid);
+                releaseCallback(this, generation);
+            }
+        };
+        synchronized (stateLock) {
+            requestedNetwork = current;
+            requestedSsid = ssid;
+            requestTrace = trace;
+            networkCallback = observer;
+        }
+        try {
+            connectivityManager.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), observer);
+            if (connectivityManager.getNetworkCapabilities(current) == null) { releaseNetwork(false); result.success(null); return; }
+            emitTrace(trace, "wifi_current_network_reused", null);
+            result.success(networkResult(current, ssid));
+        } catch (RuntimeException error) {
+            releaseNetwork(false);
+            result.success(null);
+        }
+    }
+
+    private static Map<String, Object> networkResult(Network network, String ssid) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("handle", Long.toUnsignedString(network.getNetworkHandle()));
+        result.put("ssid", ssid);
+        return result;
+    }
+
     private void joinDirectAp(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             result.error("wifi_unsupported", "Direct Wi-Fi requests require Android 10 or newer.", null);
@@ -429,11 +615,16 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
 
         releaseNetwork(false);
         final long generation;
+        final RequestTrace trace;
         synchronized (stateLock) {
             pendingJoinResult = result;
             requestedSsid = ssid;
             generation = ++requestGeneration;
+            trace = new RequestTrace(generation, call.argument("attemptId"), ssid, security);
+            requestTrace = trace;
         }
+        candidateSnapshot(trace);
+        emitTrace(trace, "wifi_request_started", null);
         networkCallback = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(@NonNull Network network) {
@@ -441,6 +632,12 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
                 final String responseSsid;
                 synchronized (stateLock) {
                     if (isStaleCallback(this, generation)) return;
+                    final String actual = networkSsid(network);
+                    if (actual != null && !ssid.equals(actual)) {
+                        completeJoinError(generation, "wifi_target_mismatch", "System returned a different Wi-Fi network.");
+                        return;
+                    }
+                    cancelJoinDeadline();
                     requestedNetwork = network;
                     pending = pendingJoinResult;
                     pendingJoinResult = null;
@@ -451,6 +648,9 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
                 response.put("outcome", "joined");
                 response.put("handle", Long.toUnsignedString(network.getNetworkHandle()));
                 response.put("ssid", responseSsid == null ? "" : responseSsid);
+                Map<String, Object> match = new LinkedHashMap<>();
+                match.put("ssid_match", networkSsid(network) == null ? "unavailable" : "exact");
+                emitTrace(trace, "wifi_network_available", match);
                 mainHandler.post(() -> pending.success(response));
             }
 
@@ -458,7 +658,19 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
             public void onUnavailable() {
                 // Android uses the same callback for denial and connection
                 // failure. Without stronger evidence do not call it rejection.
-                completeJoinUnavailable(this, generation);
+                completeJoinUnavailable(this, generation, false);
+            }
+
+            @Override public void onLinkPropertiesChanged(@NonNull Network network, @NonNull LinkProperties properties) {
+                synchronized (stateLock) {
+                    if (isStaleCallback(this, generation) || !network.equals(requestedNetwork)) return;
+                }
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("link_address_count", properties.getLinkAddresses().size());
+                boolean ipv4 = false;
+                for (android.net.LinkAddress address : properties.getLinkAddresses()) if (address.getAddress() instanceof java.net.Inet4Address) ipv4 = true;
+                details.put("has_ipv4", ipv4);
+                emitTrace(trace, "wifi_link_properties_received", details);
             }
 
             @Override
@@ -473,9 +685,13 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
                     unbindProcess();
                 }
                 emitNetworkLost(handle, ssid);
+                emitTrace(trace, "wifi_network_lost", null);
                 releaseCallback(this, generation);
             }
         };
+        final ConnectivityManager.NetworkCallback callback = networkCallback;
+        joinDeadline = () -> completeJoinUnavailable(callback, generation, true);
+        mainHandler.postDelayed(joinDeadline, JOIN_TIMEOUT_MS);
         try {
             connectivityManager.requestNetwork(request, networkCallback, JOIN_TIMEOUT_MS);
         } catch (SecurityException error) {
@@ -526,24 +742,33 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
             return;
         }
         result.success(null);
+        if (requestTrace != null) emitTrace(requestTrace, "wifi_process_bound", null);
         }
     }
 
     private void completeJoinUnavailable(
             @NonNull ConnectivityManager.NetworkCallback callback,
-            long generation
+            long generation,
+            boolean timedOut
     ) {
         final MethodChannel.Result result;
+        final RequestTrace trace;
         synchronized (stateLock) {
             if (isStaleCallback(callback, generation)) return;
             result = pendingJoinResult;
             pendingJoinResult = null;
+            trace = requestTrace;
         }
         releaseCallback(callback, generation);
         if (result != null) {
             final Map<String, Object> response = new LinkedHashMap<>();
             response.put("outcome", "unavailable");
-            response.put("errorCode", "wifi_request_unavailable");
+            response.put("errorCode", timedOut ? "wifi_request_timeout" : "wifi_request_unavailable");
+            if (trace != null) {
+                Map<String, Object> details = new LinkedHashMap<>();
+                details.put("error_code", response.get("errorCode"));
+                emitTrace(trace, timedOut ? "wifi_request_timeout" : "wifi_request_unavailable", details);
+            }
             mainHandler.post(() -> result.success(response));
         }
     }
@@ -556,7 +781,17 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
             pendingJoinResult = null;
         }
         if (result != null) mainHandler.post(() -> result.error(code, message, null));
+        if (requestTrace != null) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("error_code", code);
+            emitTrace(requestTrace, "wifi_request_failed", details);
+        }
         releaseNetwork(false);
+    }
+
+    private void cancelJoinDeadline() {
+        if (joinDeadline != null) mainHandler.removeCallbacks(joinDeadline);
+        joinDeadline = null;
     }
 
     private boolean isStaleCallback(
@@ -572,6 +807,7 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
     ) {
         synchronized (stateLock) {
             if (generation != requestGeneration || callback != networkCallback) return;
+            cancelJoinDeadline();
             networkCallback = null;
             requestedSsid = null;
             requestGeneration++;
@@ -582,7 +818,9 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
     private void releaseNetwork(boolean userInitiated) {
         final ConnectivityManager.NetworkCallback callback;
         final MethodChannel.Result pending;
+        final RequestTrace trace;
         synchronized (stateLock) {
+            cancelJoinDeadline();
             unbindProcess();
             callback = networkCallback;
             networkCallback = null;
@@ -590,9 +828,16 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
             requestedSsid = null;
             pending = pendingJoinResult;
             pendingJoinResult = null;
+            trace = requestTrace;
+            requestTrace = null;
             requestGeneration++;
         }
         unregisterCallback(callback);
+        if (trace != null) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("source", userInitiated ? "user_cancelled" : "cleanup");
+            emitTrace(trace, "wifi_request_released", details);
+        }
         if (pending != null) {
             final Map<String, Object> response = new LinkedHashMap<>();
             response.put("outcome", userInitiated ? "user_cancelled" : "failed");
@@ -626,7 +871,7 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
     ) {
         final EventChannel.EventSink sink = networkEventsSink;
         if (sink == null || disposed) return;
-        final Map<String, Object> event = networkLostEvent(handle, ssid, "network_lost");
+        final Map<String, Object> event = networkLostEvent(handle, ssid);
         mainHandler.post(() -> {
             if (!disposed && sink == networkEventsSink) sink.success(event);
         });
@@ -635,14 +880,13 @@ final class BirdBoxWifiChannel implements MethodChannel.MethodCallHandler {
     @NonNull
     static Map<String, Object> networkLostEvent(
             @NonNull String handle,
-            @Nullable String ssid,
-            @NonNull String reason
+            @Nullable String ssid
     ) {
         final Map<String, Object> event = new LinkedHashMap<>();
         event.put("type", "lost");
         event.put("handle", handle);
         event.put("ssid", ssid == null ? "" : ssid);
-        event.put("reason", reason);
+        event.put("reason", "network_lost");
         return event;
     }
 

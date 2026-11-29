@@ -4,6 +4,7 @@ import 'package:aves/bird_companion/app/app_dependencies.dart';
 import 'package:aves/bird_companion/app/theme/app_spacing.dart';
 import 'package:aves/bird_companion/app/theme/bird_ui.dart';
 import 'package:aves/bird_companion/features/connection/presentation/direct_ap_handoff_cubit.dart';
+import 'package:aves/bird_companion/features/connection/domain/provisioning_repository.dart';
 import 'package:aves/bird_companion/features/connection/presentation/widgets/ble_diagnostic_export_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,7 +22,12 @@ class DirectApHandoffPanel extends StatelessWidget {
     final dependencies = BirdCompanionScope.maybeOf(context);
     final failed = state.phase == DirectApHandoffPhase.failure || state.phase == DirectApHandoffPhase.directApJoinTimeout;
     final title = switch (state.phase) {
-      DirectApHandoffPhase.joiningPhoneAp => '正在请求连接盒子热点',
+      DirectApHandoffPhase.joiningPhoneAp => switch (state.networkStage) {
+        PhoneNetworkStage.checkingCurrentNetwork => '正在检查手机当前网络',
+        PhoneNetworkStage.obtainingNetwork => '已取得网络，正在建立访问',
+        PhoneNetworkStage.routeReady => '网络已就绪，正在接续验证',
+        _ => '等待系统确认并连接热点',
+      },
       DirectApHandoffPhase.verifyingDirectApHttp => '正在验证盒子',
       DirectApHandoffPhase.directApJoinTimeout => '等待连接超时',
       DirectApHandoffPhase.failure => '盒子验证未完成',
@@ -46,7 +52,9 @@ class DirectApHandoffPanel extends StatelessWidget {
                 ? '请让手机与盒子连接同一 Wi-Fi。App 会验证设备身份、授权和实时连接后自动进入首页。'
                 : cubit.manualRescue
                 ? '正在验证手工连接的盒子，身份与授权确认后即可继续使用。'
-                : 'App 正在自动连接 ${pending.ssid ?? '盒子热点'}。如系统弹窗，请确认加入。',
+                : failed
+                ? '本次连接已停止，请根据下方原因选择重试或备用连接。'
+                : '连接目标：${pending.ssid ?? '盒子热点'}。如系统显示设备列表或 WLAN 页面，请选择同名热点并确认连接。',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -55,10 +63,11 @@ class DirectApHandoffPanel extends StatelessWidget {
                 ? '无需再次配对或重复提交密码。返回前台后会继续检查连接。'
                 : cubit.manualRescue
                 ? '请保持当前 Wi-Fi 连接，App 会继续检查盒子的业务访问。'
-                : '无需查找热点或输入盒子密码。系统入网完成后还会验证设备身份、授权和实时连接。',
+                : 'App 已提供盒子连接参数。如系统要求确认无互联网连接，请按提示保留连接。网络就绪后，App 会自动验证设备身份、授权和实时连接。',
           ),
           const SizedBox(height: AppSpacing.md),
-          Text('剩余等待时间：${state.remainingSeconds} 秒 · 已验证 ${state.attempt} 次', textAlign: TextAlign.center),
+          if (!failed && state.phase != DirectApHandoffPhase.directApConnected) Text('本轮总验证剩余：${state.remainingSeconds} 秒 · 已验证 ${state.attempt} 次', textAlign: TextAlign.center),
+          if (state.phase == DirectApHandoffPhase.joiningPhoneAp && state.networkStage != PhoneNetworkStage.checkingCurrentNetwork) const Text('系统入网请求最多等待 30 秒；如列表为空、返回或超时，App 会结束本次请求并说明下一步。'),
           if (state.message != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -72,7 +81,15 @@ class DirectApHandoffPanel extends StatelessWidget {
               label: pending.isSta ? '打开 WLAN 设置' : '故障备用：打开 WLAN 设置',
               onPressed: () async {
                 try {
-                  await _wifi.invokeMethod<void>('openWifiSettings');
+                  final opened = await _wifi.invokeMapMethod<String, dynamic>('openWifiSettings');
+                  final component = opened?['component'];
+                  dependencies?.phoneDiagnostics.record({
+                    'event': 'wifi_settings_opened',
+                    'attempt_id': pending.attemptId,
+                    'device_id': pending.deviceId,
+                    'source': 'manual_rescue',
+                    if (component is String && component.length <= 180) 'component': component,
+                  });
                 } catch (_) {
                   /* System settings unavailable. */
                 }

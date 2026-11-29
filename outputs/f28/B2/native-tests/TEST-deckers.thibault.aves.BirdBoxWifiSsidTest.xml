@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="deckers.thibault.aves.BirdBoxWifiSsidTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-11-29T11:24:23.077Z" hostname="ARRO" time="4.512">
+  <properties/>
+  <testcase name="permissionRevokedDuringReadIsSafe[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="3.648"/>
+  <testcase name="unknownNameWithAssociationRemainsUnavailable[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.059"/>
+  <testcase name="completedAssociationReturnsOnlyReadableName[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.061"/>
+  <testcase name="disconnectedStaleNameIsNeverUsedAsCurrentName[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.029"/>
+  <testcase name="locationDisabledRemainsExplicit[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.025"/>
+  <testcase name="absentConnectionDoesNotProvePhoneHotspot[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.027"/>
+  <testcase name="approximatePermissionRemainsExplicit[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.025"/>
+  <testcase name="missingNetworkIdDoesNotProvePhoneHotspot[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.028"/>
+  <testcase name="deniedLocationDoesNotReadWifiOrOpenPermissionUi[27]" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.027"/>
+  <testcase name="permissionRevokedDuringReadIsSafe" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.07"/>
+  <testcase name="unknownNameWithAssociationRemainsUnavailable" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.029"/>
+  <testcase name="completedAssociationReturnsOnlyReadableName" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.029"/>
+  <testcase name="disconnectedStaleNameIsNeverUsedAsCurrentName" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.038"/>
+  <testcase name="locationDisabledRemainsExplicit" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.034"/>
+  <testcase name="absentConnectionDoesNotProvePhoneHotspot" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.059"/>
+  <testcase name="approximatePermissionRemainsExplicit" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.029"/>
+  <testcase name="missingNetworkIdDoesNotProvePhoneHotspot" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.028"/>
+  <testcase name="deniedLocationDoesNotReadWifiOrOpenPermissionUi" classname="deckers.thibault.aves.BirdBoxWifiSsidTest" time="0.029"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

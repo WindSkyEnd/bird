@@ -1,0 +1,50 @@
+[
+  {
+    "file": "lib/bird_companion/app/app_dependencies.dart",
+    "sha256": "a4135dd50de2999d7be827cd6315898d336f79a08fbd4a174bad6612dbb7af65"
+  },
+  {
+    "file": "lib/bird_companion/core/storage/pending_operation_store.dart",
+    "sha256": "6460f2856db8d5cdca93f46082dabf5db245ce26490dfd355b0d51c5dbb63f4a"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/pending_operation.dart",
+    "sha256": "a8188801eb11d768e5c58aed0fb5a27a3004dc4d71516ee8e48a86ae3275e277"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/sync_coordinator.dart",
+    "sha256": "6feaeef2ddd178f7d2bec758efd0bc791bf88aff69d3e0cd2938976ae8c99a45"
+  },
+  {
+    "file": "lib/bird_companion/core/sync/bird_sync_service.dart",
+    "sha256": "ec6013ba0bb518fbce75b9498fd3253d648aec06e4e09feb6009cb303a650082"
+  },
+  {
+    "file": "lib/bird_companion/features/gallery/data/photo_repository_impl.dart",
+    "sha256": "e11b20faa8fe8812b652f69b8ba324282dad2608d477a11398bb8a02ed9ca3f0"
+  },
+  {
+    "file": "lib/bird_companion/features/gallery/data/photo_api.dart",
+    "sha256": "e16784e1e1b85b44c6341fe73b9c082699f3848b9ceff0a89b18df0f1bfe5622"
+  },
+  {
+    "file": "lib/bird_companion/features/review/data/review_repository_impl.dart",
+    "sha256": "153531498be33fc3281386283ee0fc6d8c8f648c03847ea7774808cb9f575209"
+  },
+  {
+    "file": "lib/bird_companion/features/review/data/review_api.dart",
+    "sha256": "65d4af2755e2ea59f78c7ee26847ba6acf473eaa2051639bf1b61208f9b2ac1d"
+  },
+  {
+    "file": "test/bird_companion/features/gallery/n14_project_batch_review_test.dart",
+    "sha256": "78b5b504b7c69c28f53e41d51902d30c37fd1643df3552d8e23ffa63c80cce4d"
+  },
+  {
+    "file": "test/bird_companion/core/offline_sync_test.dart",
+    "sha256": "302c56e9126d15093a8de2ac12d1cfd67392302258a4f7ba8fb270fa73e1b7d2"
+  },
+  {
+    "file": "test/bird_companion/features/review/nov18_manual_species_test.dart",
+    "sha256": "c83642a5ad80a017c6b80dce99551ae75ce967afd93f085424638639e73b34d4"
+  }
+]

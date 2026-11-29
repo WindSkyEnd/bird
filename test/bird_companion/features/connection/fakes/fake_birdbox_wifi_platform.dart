@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:aves/bird_companion/features/connection/data/platform/birdbox_wifi_platform.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_models.dart';
 
-final class FakeBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
+final class FakeBirdBoxWifiPlatform implements BirdBoxWifiPlatform, BirdBoxWifiRecoveryPlatform {
   bool permissionGranted = true;
   final List<WifiJoinResult> _joinResults = [];
   final List<String> requestedSsids = [];
@@ -11,6 +11,19 @@ final class FakeBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
   int releaseCount = 0;
   Future<void> Function()? beforeRelease;
   Future<void> Function()? beforeJoin;
+  Future<void> Function()? beforeReuse;
+  BirdBoxWifiNetwork? currentNetwork;
+  int currentNetworkReads = 0;
+  final observations = StreamController<Map<String, dynamic>>.broadcast();
+  @override
+  Stream<Map<String, dynamic>> get requestDiagnostics => observations.stream;
+  @override
+  Future<BirdBoxWifiNetwork?> reuseCurrentNetwork({required String ssid, required String attemptId}) async {
+    currentNetworkReads++;
+    await beforeReuse?.call();
+    return currentNetwork?.ssid == ssid ? currentNetwork : null;
+  }
+
   Object? bindError;
   BirdBoxWifiNetwork? _boundNetwork;
   final StreamController<WifiNetworkLoss> _networkLosses = StreamController<WifiNetworkLoss>.broadcast(sync: true);
@@ -29,9 +42,10 @@ final class FakeBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
   Future<bool> ensurePermissions() async => permissionGranted;
 
   void queueJoinResult(WifiJoinResult result) => _joinResults.add(result);
+  void clearQueuedJoinResults() => _joinResults.clear();
 
   @override
-  Future<WifiJoinResult> joinDirectAp({required String ssid, required String passphrase, WifiSecurity security = WifiSecurity.wpa2Personal}) async {
+  Future<WifiJoinResult> joinDirectAp({required String ssid, required String passphrase, WifiSecurity security = WifiSecurity.wpa2Personal, String? attemptId}) async {
     requestedSsids.add(ssid);
     requestedSecurities.add(security);
     await beforeJoin?.call();
@@ -59,5 +73,6 @@ final class FakeBirdBoxWifiPlatform implements BirdBoxWifiPlatform {
   Future<void> dispose() async {
     await releaseNetwork();
     await _networkLosses.close();
+    await observations.close();
   }
 }

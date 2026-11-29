@@ -4,6 +4,8 @@ enum PendingOperationType { updateReview, batchReview, controlJob, createCopyJob
 
 enum PendingOperationStatus { pending, syncing, failed, conflict }
 
+enum PendingOperationDelivery { unsent, resultUnknown, confirmed, conflict }
+
 class PendingOperation extends Equatable {
   const PendingOperation({
     required this.id,
@@ -22,6 +24,10 @@ class PendingOperation extends Equatable {
     this.versionScope,
     this.requestSent = false,
     this.batchReceipt,
+    this.reviewReceipt,
+    this.projectVersionBefore,
+    this.confirmedProjectVersion,
+    this.receiptApplied = false,
   });
 
   final String id;
@@ -40,6 +46,16 @@ class PendingOperation extends Equatable {
   final String? versionScope;
   final bool requestSent;
   final Map<String, dynamic>? batchReceipt;
+  final Map<String, dynamic>? reviewReceipt;
+  final int? projectVersionBefore, confirmedProjectVersion;
+  final bool receiptApplied;
+  PendingOperationDelivery get delivery => status == PendingOperationStatus.conflict
+      ? PendingOperationDelivery.conflict
+      : batchReceipt != null || reviewReceipt != null
+      ? PendingOperationDelivery.confirmed
+      : requestSent
+      ? PendingOperationDelivery.resultUnknown
+      : PendingOperationDelivery.unsent;
 
   bool get isProjectVersionBatch => type == PendingOperationType.batchReview && schemaVersion == 2 && versionScope == 'project';
 
@@ -63,6 +79,10 @@ class PendingOperation extends Equatable {
     int? version,
     bool? requestSent,
     Map<String, dynamic>? batchReceipt,
+    Map<String, dynamic>? reviewReceipt,
+    int? projectVersionBefore,
+    int? confirmedProjectVersion,
+    bool? receiptApplied,
   }) => PendingOperation(
     id: id ?? this.id,
     type: type,
@@ -80,6 +100,10 @@ class PendingOperation extends Equatable {
     versionScope: versionScope,
     requestSent: requestSent ?? this.requestSent,
     batchReceipt: batchReceipt ?? this.batchReceipt,
+    reviewReceipt: reviewReceipt ?? this.reviewReceipt,
+    projectVersionBefore: projectVersionBefore ?? this.projectVersionBefore,
+    confirmedProjectVersion: confirmedProjectVersion ?? this.confirmedProjectVersion,
+    receiptApplied: receiptApplied ?? this.receiptApplied,
   );
 
   Map<String, dynamic> toJson() => {
@@ -99,6 +123,10 @@ class PendingOperation extends Equatable {
     'version_scope': versionScope,
     'request_sent': requestSent,
     if (batchReceipt != null) 'batch_receipt': batchReceipt,
+    if (reviewReceipt != null) 'review_receipt': reviewReceipt,
+    if (projectVersionBefore != null) 'project_version_before': projectVersionBefore,
+    if (confirmedProjectVersion != null) 'confirmed_project_version': confirmedProjectVersion,
+    if (receiptApplied) 'receipt_applied': true,
   };
 
   factory PendingOperation.fromJson(Map<String, dynamic> json) {
@@ -138,6 +166,10 @@ class PendingOperation extends Equatable {
       versionScope: json['version_scope']?.toString(),
       requestSent: json['request_sent'] == true,
       batchReceipt: json['batch_receipt'] is Map ? Map<String, dynamic>.from(json['batch_receipt'] as Map) : null,
+      reviewReceipt: json['review_receipt'] is Map ? Map<String, dynamic>.from(json['review_receipt'] as Map) : null,
+      projectVersionBefore: json['project_version_before'] is int ? json['project_version_before'] as int : null,
+      confirmedProjectVersion: json['confirmed_project_version'] is int ? json['confirmed_project_version'] as int : null,
+      receiptApplied: json['receipt_applied'] == true,
     );
   }
 
@@ -167,5 +199,9 @@ class PendingOperation extends Equatable {
     versionScope,
     requestSent,
     batchReceipt,
+    reviewReceipt,
+    projectVersionBefore,
+    confirmedProjectVersion,
+    receiptApplied,
   ];
 }

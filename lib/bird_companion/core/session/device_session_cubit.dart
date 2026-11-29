@@ -28,6 +28,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
     SessionCoordinator? sessionCoordinator,
     this.diagnostic,
     this.retryDelay = const Duration(seconds: 1),
+    this.recoveryTimeout = const Duration(seconds: 20),
     Stream<void>? transportChanges,
     Stream<void>? connectionFailures,
     Stream<ApiConnectionFailure>? connectionFailureDetails,
@@ -38,7 +39,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   }) : super(const DeviceSessionState()) {
     _directApLossSubscription = directApLosses?.listen(
       (_) {
-        if (isClosed || provisioningHandoffActive || state.device?.networkMode != NetworkMode.directAp || _restoring != null) return;
+        if (!_automaticRecoveryAllowed || isClosed || provisioningHandoffActive || state.device?.networkMode != NetworkMode.directAp || _restoring != null) return;
         emit(state.copyWith(phase: DeviceSessionPhase.reconnecting, message: '盒子直连已断开，正在恢复原设备连接。'));
         _apLossRetry ??= Timer(retryDelay, () {
           _apLossRetry = null;
@@ -53,7 +54,13 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
     _networkSubscription = _connectivityMonitor.onNetworkChanged.listen(_onNetworkChanged);
     _transportSubscription = transportChanges?.listen((_) => unawaited(_onTransportChanged()));
     _eventSubscription = _eventClient.connectionStates.listen((eventState) {
-      if (isClosed || !state.isConnected) return;
+      final becameAvailable = eventState == EventConnectionState.connected && _observedEventState != eventState;
+      _observedEventState = eventState;
+      if (isClosed) return;
+      if (!state.isConnected) {
+        if (becameAvailable) unawaited(_recoverAfterEventsAvailable());
+        return;
+      }
       switch (eventState) {
         case EventConnectionState.disconnected:
           emit(state.copyWith(message: _eventUnavailableMessage));
@@ -100,6 +107,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   final Future<void> Function()? onConnectionRecovered;
   final void Function(Map<String, dynamic>)? diagnostic;
   final Duration retryDelay;
+  final Duration recoveryTimeout;
   final Future<bool> Function(Uri baseUri, CancelToken cancelToken)? probeReachability;
   final Future<void> Function(DeviceConnection device, ConnectionAttempt attempt)? prepareSavedNetwork;
   final void Function(String attemptId)? onSavedNetworkVerified;
@@ -126,16 +134,20 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   int _transportGeneration = 0;
   bool? _wifiAvailable;
   bool? _networkAvailable;
+  bool _automaticRecoveryAllowed = false;
+  bool _eventRecoveryPending = false;
+  EventConnectionState? _observedEventState;
 
-  bool get _acceptsTransport => !isClosed && !provisioningHandoffActive && state.device != null && state.phase != DeviceSessionPhase.connecting && _activeAttempt?.stage != 'direct_ap_restore';
+  bool get _acceptsTransport => _automaticRecoveryAllowed && !isClosed && !provisioningHandoffActive && state.device != null && state.phase != DeviceSessionPhase.connecting && _activeAttempt?.stage != 'direct_ap_restore';
 
   void _onNetworkChanged(bool available) {
     if (!_acceptsTransport) return;
+    final restored = _networkAvailable == false && available;
     final changed = _networkAvailable != available;
     _networkAvailable = available;
     _recordTransport('network_changed', _wifiAvailable);
     if (!available || !state.isConnected) {
-      _recoverAfterTransportChange('network_changed', changed: changed, unavailable: !available);
+      _recoverAfterTransportChange('network_changed', changed: changed, unavailable: !available, freshBudget: restored);
     }
   }
 
@@ -150,13 +162,14 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
       // A missing/stalled OS hint is not evidence that the local box is lost.
     }
     if (!_acceptsTransport || generation != _transportGeneration || connectionGeneration != _connectionGeneration) return;
+    final restored = _wifiAvailable == false && available == true;
     final changed = available != null && _wifiAvailable != available;
     _wifiAvailable = available;
     _recordTransport(available == null ? 'transport_check_unavailable' : 'transport_changed', available);
-    _recoverAfterTransportChange('transport_changed', changed: changed, unavailable: available == false);
+    _recoverAfterTransportChange('transport_changed', changed: changed, unavailable: available == false, freshBudget: restored);
   }
 
-  void _recoverAfterTransportChange(String source, {required bool changed, required bool unavailable}) {
+  void _recoverAfterTransportChange(String source, {required bool changed, required bool unavailable, bool freshBudget = false}) {
     // Repeated OS notifications neither reset a deadline nor restart an
     // exhausted recovery. A real change or explicit user retry can try again.
     if (!changed && (_restoring == null && !state.isConnected || unavailable && state.isConnected)) return;
@@ -165,13 +178,32 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
     }
     unawaited(
       _verifySavedSession(
-        timeout: const Duration(seconds: 20),
+        timeout: recoveryTimeout,
         force: true,
         intent: source,
+        expectedDeviceId: state.device?.id,
         restart: changed,
-        continueBudget: true,
+        continueBudget: !freshBudget,
       ),
     );
+  }
+
+  Future<void> _recoverAfterEventsAvailable() async {
+    if (!_acceptsTransport || _eventRecoveryPending) return;
+    _eventRecoveryPending = true;
+    final generation = _connectionGeneration;
+    final deviceId = state.device!.id;
+    try {
+      // A WS opened by the in-flight verifier wakes that verifier first. Only
+      // after it fails may this signal start one bounded successor.
+      final pending = _restoring;
+      if (pending != null) await pending;
+      if (!_acceptsTransport || state.isConnected || generation != _connectionGeneration || state.device?.id != deviceId) return;
+      _recordTransport('events_available_recovery', _wifiAvailable);
+      await _verifySavedSession(timeout: recoveryTimeout, force: true, intent: 'events_available', expectedDeviceId: deviceId);
+    } finally {
+      _eventRecoveryPending = false;
+    }
   }
 
   String get _networkRole => state.device?.networkMode.wireValue == 'direct_ap'
@@ -261,6 +293,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   bool acceptsNetworkIntent(String id) => !isClosed && _intentId == id;
 
   void _invalidateConnection({required String reason, String successorAction = 'disconnected', String? successorAttemptId, bool preserveIntent = false}) {
+    _automaticRecoveryAllowed = false;
     _cancelReachabilityProbe();
     _apLossRetry?.cancel();
     _apLossRetry = null;
@@ -339,6 +372,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
       },
     );
     _activeAttempt = attempt;
+    _automaticRecoveryAllowed = true;
     attempt.record('connection_intent_started', {'intent': intent});
     return attempt;
   }
@@ -365,6 +399,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   Future<void> connected(DeviceSessionState next) async {
     if (isClosed) return;
     _invalidateConnection(reason: 'verified_status_received', successorAction: 'connected');
+    _automaticRecoveryAllowed = true;
     emit(next);
     _refreshCoordinator.requestRefresh();
     unawaited(_synchronizeAfterConnection());
@@ -376,7 +411,10 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
       return;
     }
     attempt.check();
-    if (attempt.deviceId != null && status.connection.id != attempt.deviceId) throw StateError('Verified device identity mismatch');
+    if (attempt.deviceId != null && status.connection.id != attempt.deviceId) {
+      _automaticRecoveryAllowed = false;
+      throw StateError('Verified device identity mismatch');
+    }
     attempt.committed = true;
     _restoring = null;
     _recoveryBudget = null;
@@ -407,7 +445,9 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   }
 
   Future<bool> verifySavedSession({Duration timeout = const Duration(seconds: 20), String? expectedDeviceId, String intent = 'explicit_reconnect', bool restart = false}) {
-    return _verifySavedSession(timeout: timeout, force: true, expectedDeviceId: expectedDeviceId, intent: intent, restart: restart);
+    final userRetry = intent == 'explicit_reconnect' || intent == 'copy_retry';
+    if (!userRetry && !_automaticRecoveryAllowed) return Future<bool>.value(false);
+    return _verifySavedSession(timeout: timeout, force: true, expectedDeviceId: expectedDeviceId ?? (userRetry ? null : state.device?.id), intent: intent, restart: restart);
   }
 
   Future<bool> _verifySavedSession({required Duration timeout, required bool force, required String intent, String? expectedDeviceId, bool restart = false, bool continueBudget = false}) {
@@ -463,6 +503,13 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
       ]);
     } catch (error) {
       if (!isClosed && attempt.isCurrent() && !attempt.committed) {
+        if (error is PairingRequiredException ||
+            error is ApiException && {401, 403}.contains(error.statusCode) ||
+            error is DirectApRestoreSuspended && !error.allowStatusRefresh ||
+            error is ProvisioningException && {ProvisioningErrorCode.deviceIdMismatch, ProvisioningErrorCode.userCancelledWifiDialog, ProvisioningErrorCode.systemWifiJoinDenied}.contains(error.code) ||
+            attempt.token.isCancelled && attempt.token.cancelError?.error is! TimeoutException) {
+          _automaticRecoveryAllowed = false;
+        }
         attempt.record('connection_failed', {
           'final_trigger': 'verification_failed',
           'cancel_source': attempt.token.isCancelled ? 'current_attempt_token' : 'verification_error',
@@ -503,6 +550,7 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
     final device = await attempt.run('saved_device', _repository.savedDevice);
     attempt.record('saved_device_loaded', {'saved_device_present': device != null, if (device != null) 'base_uri': device.baseUri.toString(), 'endpoint_source': 'saved'});
     if (device == null || (expectedDeviceId != null && device.id != expectedDeviceId)) {
+      _automaticRecoveryAllowed = false;
       attempt.record('connection_not_restored', {'final_trigger': device == null ? 'no_saved_device' : 'saved_identity_mismatch'});
       return false;
     }
@@ -688,7 +736,8 @@ class DeviceSessionCubit extends Cubit<DeviceSessionState> {
   }
 }
 
-/// Transport replacements during an active recovery share this clock. AP
+/// Duplicate/unavailable transport replacements share this clock. A transition
+/// back to availability starts a fresh bounded verification window. AP
 /// preparation retains its existing 90-second system window.
 class _RecoveryBudget {
   _RecoveryBudget(this.limit);

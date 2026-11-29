@@ -266,9 +266,10 @@ class BirdCompanionDependencies {
           healthApi: HealthApi(apiClient),
           pairingApi: pairingApi,
           sessionCoordinator: sessionCoordinator,
-          rememberDynamicAddress: (deviceId, baseUri, mode) => connectionRepository.rememberDynamicAddress(
+          rememberDynamicAddress: (deviceId, baseUri, mode, {cancelToken}) => connectionRepository.rememberDynamicAddress(
             deviceId: deviceId,
             baseUri: baseUri,
+            cancelToken: cancelToken,
             networkMode: switch (mode) {
               ProvisioningNetworkMode.directAp => NetworkMode.directAp,
               ProvisioningNetworkMode.infrastructureSta => NetworkMode.infrastructureSta,
@@ -309,6 +310,8 @@ class BirdCompanionDependencies {
       (photo) => reviewRepository.acceptSyncedPhoto(photo),
       photoRepository.replayBatchReview,
       photoRepository.acceptRemoteBatch,
+      () => deviceSessionCubit.state.isConnected,
+      (operation) => reviewRepository.replayReview(operation),
     );
     late final MediaAssetService mediaAssetService;
     deviceSessionCubit = DeviceSessionCubit(
@@ -325,7 +328,12 @@ class BirdCompanionDependencies {
       directApLosses: provisioningRepository is SavedDirectApRecovery ? (provisioningRepository as SavedDirectApRecovery).directApNetworkLosses : null,
       prepareSavedNetwork: provisioningRepository is SavedDirectApRecovery
           ? (device, attempt) async {
-              final changed = await (provisioningRepository as SavedDirectApRecovery).restoreSavedDirectApNetwork(device.id, attempt.id, attempt.token, userInitiated: attempt.intent == 'explicit_reconnect');
+              final changed = await (provisioningRepository as SavedDirectApRecovery).restoreSavedDirectApNetwork(
+                device.id,
+                attempt.id,
+                attempt.token,
+                userInitiated: attempt.intent == 'explicit_reconnect' || attempt.intent == 'copy_retry',
+              );
               attempt.check();
               if (changed) {
                 await sessionCoordinator.clearMemory();
@@ -366,6 +374,7 @@ class BirdCompanionDependencies {
       activeDeviceNamespace,
       activeDeviceId,
       dataChangeBus,
+      () => deviceSessionCubit.state.isConnected,
     );
     // 复制功能：mock/真实共用同一实例实现 CopyRepository + CopyJobRepository。
     final CopyRepository copyRepositoryImpl;
@@ -605,6 +614,7 @@ class BirdCompanionDependencies {
       verify: completeDirectApHandoff,
       prepareNetwork: prepareHandoffNetwork,
       prepareManualNetwork: (pending, token) => prepareHandoffNetwork(pending, token, manualRescue: true),
+      networkProgress: provisioningRepository is DirectApNetworkProgressSource ? (provisioningRepository as DirectApNetworkProgressSource).phoneNetworkProgress : null,
       onBegin: (pending, restored) {
         final id = pending.attemptId!;
         if (restored) {

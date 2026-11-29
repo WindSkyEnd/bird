@@ -1,0 +1,3 @@
+List of devices attached
+b502aabb               device product:PD1709 model:vivo_X20 device:PD1709 transport_id:2
+
