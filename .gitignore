@@ -89,3 +89,6 @@ outputs/ble11/
 outputs/ble20-phones/
 outputs/ble22/
 
+
+# 内部文档只在本地/线下流转，不入库
+/doc/
