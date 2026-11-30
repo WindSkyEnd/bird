@@ -1,0 +1,53 @@
+{
+  "batch": "F28-B6.1",
+  "head": "e2823f4d6a6cc968868840feec70c08d7205ae1e",
+  "input": "F28-B5 work tree plus the B6.1 changes",
+  "generated_at_utc": "2026-11-30T03:45:00Z",
+  "dart": {
+    "focused": {
+      "scope": "f28_b6_saved_reuse_test, f25_b4_wifi_form_test, f28_b3_network_status_test, f28_b2_network_recovery_test, n10_foreground_recovery_test, network_operation_resume_test, provisioning_repository_a3_a4_test, settings/network_settings_page_test, gallery/nov28_retained_copy_test, tasks/nov28_import_progress_test",
+      "success": true,
+      "passed": 170,
+      "failed": 0,
+      "skipped": 0
+    },
+    "connection_and_settings_sweep": {
+      "scope": "test/bird_companion/features/connection + test/bird_companion/settings --concurrency=4",
+      "success": true,
+      "passed": 777,
+      "failed": 0,
+      "skipped": 3
+    }
+  },
+  "new_tests": {
+    "file": "test/bird_companion/features/connection/f28_b6_saved_reuse_test.dart",
+    "count": 13,
+    "scenarios": [
+      "reuse option matrix (no snapshot, not saved, unnamed, capability missing, command not implemented, fully enabled)",
+      "capability field is additive and defaults to false; unknown key still rejected",
+      "only wifiPasswordInvalid blames the password; not-found/timeout/unsupported do not",
+      "current network is verified without any credential request",
+      "busy or non-terminal box state is reported instead of claimed success",
+      "failed business verification does not report a usable network",
+      "the status read that opened the form is kept for the same box and dropped for another",
+      "failed join keeps the target and asks only for a new password",
+      "scan selection retried after failure still sends its BSSID",
+      "box current network shows source/read time and continues without a password",
+      "saved-config entry explains the missing confirmation instead of faking reuse",
+      "confirmed capability plus command exposes the reuse action",
+      "restored target fills the draft without prefilling a password"
+    ]
+  },
+  "static_analysis": "no_issues",
+  "b62_status": "blocked_awaiting_board_protocol",
+  "b62_missing": [
+    "能力字段与命令名",
+    "保存目标身份与匹配规则",
+    "operation 回执、幂等与终态",
+    "新密码生效与失败回滚规则",
+    "脱敏样例"
+  ],
+  "real_device_validation": "not_run",
+  "new_apk_built": true,
+  "committed": false
+}

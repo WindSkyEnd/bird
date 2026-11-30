@@ -1,0 +1,47 @@
+{
+  "batch": "F28-B7",
+  "head": "e2823f4d6a6cc968868840feec70c08d7205ae1e",
+  "input": "F28-B6.1 work tree",
+  "generated_at_utc": "2026-11-30T03:35:00Z",
+  "dart": {
+    "regression": {
+      "scope": "test/bird_companion/core test/bird_companion/features test/bird_companion/tasks test/bird_companion/settings test/bird_companion/diagnostics test/bird_companion/app test/bird_companion/simulation test/bird_companion/acceptance plus the seven top-level test/bird_companion/*_test.dart entrypoint, flavor-isolation, shell and B4 navigation suites --concurrency=4 --timeout=2m",
+      "success": true,
+      "passed": 2680,
+      "failed": 0,
+      "skipped": 10,
+      "elapsed_ms": 193516,
+      "skip_names": [
+        "repeated real HTTP business timeouts no longer downgrade a reachable box",
+        "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python: atomic create, same-token replay, preference CAS and copied-file hashes agree",
+        "actual Python HTTP: RC3 DTOs, export failures and >1000 event replay",
+        "real Python: SmartFollow and ordinary CopyJob update metadata without recopy",
+        "real Python page: preview then explicit confirmation and settled report",
+        "current Python: import, incremental Pipeline, one continuous task, pages and hashes",
+        "actual Python HTTP: pause, committed backlog, frozen finish and verified RC3 files",
+        "checked-in external-lab package is intact and remains pending"
+      ]
+    }
+  },
+  "top_level_suites": {
+    "scope": "seven top-level test/bird_companion/*_test.dart suites are included in the regression count above",
+    "success": true,
+    "passed": 31,
+    "failed": 0,
+    "skipped": 0,
+    "note": "counted inside dart.regression, not added on top"
+  },
+  "four_fix_protection": {
+    "a07": "n11_offline_filter_projection_test (45 + 2 featured = 47, online/offline/cache/paged) and nov28_retained_copy_test passed",
+    "a10": "nov28_import_progress_test and the import workflow UI tests passed",
+    "a05": "network_settings_page_test stop validation, single command and reconciliation passed",
+    "gallery_device_entry": "settings and gallery device-entry tests passed"
+  },
+  "n_table": "doc/任务/项目4_F28-B7_保护回归与原N表记录_2026-11-30.md",
+  "static_analysis": "no_issues",
+  "real_device_validation": "not_run",
+  "new_apk_built": false,
+  "committed": false
+}

@@ -590,22 +590,27 @@ class RepositoryTaskExperienceController extends TaskExperienceController {
     if (!jobControlActions.contains(wireAction) || (!current.allowsControl(wireAction) && !(wireAction == 'cancel' && importAnalysis?.cancelPending(current.id) == true))) {
       throw StateError('$wireAction is unavailable for $taskId');
     }
-    final version = current.version;
-    if (version == null) {
-      throw StateError('The task version is unavailable');
-    }
 
     setBusyState(acting: true, clearError: true);
     try {
       final project = current.sourceProjectId;
       if (project != null) await importAnalysis?.ensureOwner(project);
       if (project != null && importAnalysis?.owns(project) == true && current.type == BirdJobType.import) throw StateError('请通过原识别任务取消后续识别');
-      final updated = project != null && importAnalysis?.owns(project) == true && current.type == BirdJobType.analysis
-          ? await importAnalysis!.controlAnalysis(project, wireAction, version)
+      final managed = project != null && importAnalysis?.owns(project) == true && current.type == BirdJobType.analysis;
+      // The box-owned workflow binds the confirmed intent to this job; the
+      // version the page saw is not a CAS precondition, because normal progress
+      // raises it and must not block a cancellation the user already confirmed.
+      final version = current.version;
+      if (!managed && version == null) {
+        throw StateError('The task version is unavailable');
+      }
+      final updated =
+          managed
+          ? await importAnalysis!.controlAnalysis(project, wireAction, jobId: taskId)
           : await _jobRepository.control(
               taskId,
               wireAction,
-              version: version,
+              version: version!,
             );
       _mergeJob(updated);
     } catch (caught) {

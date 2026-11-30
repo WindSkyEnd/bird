@@ -3,6 +3,7 @@ import 'package:aves/bird_companion/app/theme/app_spacing.dart';
 import 'package:aves/bird_companion/app/theme/bird_ui.dart';
 import 'package:aves/bird_companion/features/connection/data/platform/phone_wifi_platform.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_models.dart';
+import 'package:aves/bird_companion/features/connection/domain/sta_network_reuse.dart';
 import 'package:flutter/material.dart';
 
 enum WifiFormScanStatus { idle, scanning, complete, failed, cancelled }
@@ -25,6 +26,12 @@ class StaNetworkForm extends StatefulWidget {
     this.onScan,
     this.onCancelScan,
     this.savedNetwork,
+    this.initialTarget,
+    this.boxCurrentSsid,
+    this.boxReadAt,
+    this.onContinueOnCurrentNetwork,
+    this.savedReuse,
+    this.onReuseSavedNetwork,
   });
 
   final WifiScanNetwork? selectedNetwork;
@@ -35,7 +42,22 @@ class StaNetworkForm extends StatefulWidget {
   final VoidCallback? onRefreshPhoneWifi, onScan, onCancelScan;
   final WifiFormScanStatus scanStatus;
   final List<WifiScanNetwork> networks;
+
+  /// Box-side STA view. Metadata only: [saved] never proves a password can be
+  /// reused, and it never prefills the draft.
   final InfrastructureStaSnapshot? savedNetwork;
+
+  /// Restores the last confirmed target after a failed join so only the password
+  /// has to be retyped. Never carries a credential.
+  final WifiJoinTarget? initialTarget;
+
+  /// Non-null only when the box reports an active STA connection that can be
+  /// verified directly instead of asking for the password again.
+  final String? boxCurrentSsid;
+  final DateTime? boxReadAt;
+  final VoidCallback? onContinueOnCurrentNetwork;
+  final StaSavedReuseOption? savedReuse;
+  final VoidCallback? onReuseSavedNetwork;
   final ValueChanged<StaNetworkConfiguration> onSubmit;
 
   @override
@@ -48,6 +70,7 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
   late WifiSecurity _security;
   late StaNetworkKind _networkKind;
   WifiScanNetwork? _selected;
+  String? _targetBssid;
   PhoneWifiSsid? _nameEvidence;
   var _hidden = false;
   var _ssidEdited = false;
@@ -59,11 +82,15 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
   void initState() {
     super.initState();
     _selected = widget.selectedNetwork;
-    _networkKind = widget.initialNetworkKind;
+    final target = _selected == null ? widget.initialTarget : null;
+    _networkKind = target?.networkKind ?? widget.initialNetworkKind;
     final phoneSsid = _networkKind == StaNetworkKind.thisPhoneHotspot ? null : widget.phoneWifi?.ssid;
-    _ssidController = TextEditingController(text: _selected?.ssid ?? widget.initialSsid ?? phoneSsid);
-    if (_selected == null && phoneSsid != null) _nameEvidence = widget.phoneWifi;
-    _security = _selected?.security ?? WifiSecurity.wpa2Personal;
+    _ssidController = TextEditingController(text: _selected?.ssid ?? target?.ssid ?? widget.initialSsid ?? phoneSsid);
+    if (_selected == null && target == null && phoneSsid != null) _nameEvidence = widget.phoneWifi;
+    _security = _selected?.security ?? target?.security ?? WifiSecurity.wpa2Personal;
+    _targetBssid = target?.bssid;
+    // A confirmed target outranks a later phone read.
+    if (target != null) _ssidEdited = true;
   }
 
   @override
@@ -96,11 +123,16 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
     _passwordError = null;
   }
 
+  /// When the box already reports the same target the saved-config block would
+  /// repeat it; the current-network continuation is the only useful action then.
+  bool get _currentIsSaved => widget.boxCurrentSsid != null && widget.boxCurrentSsid == widget.savedNetwork?.ssid;
+
   void _chooseNetwork(WifiScanNetwork network) {
     if (network.unsupported) return;
     final sameTarget = _selected?.bssid.toUpperCase() == network.bssid.toUpperCase() && _ssidController.text == network.ssid && _security == network.security;
     if (!sameTarget) _clearPassword();
     _selected = network;
+    _targetBssid = null;
     _nameEvidence = null;
     _ssidController.text = network.ssid;
     _security = network.security;
@@ -114,6 +146,7 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
     if (_ssidController.text != widget.phoneWifi!.ssid || _selected != null) _clearPassword();
     _ssidController.text = widget.phoneWifi!.ssid!;
     _selected = null;
+    _targetBssid = null;
     _nameEvidence = widget.phoneWifi;
     _ssidEdited = true;
     _ssidError = null;
@@ -132,7 +165,7 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
   });
 
   void _submit() {
-    if (widget.scanStatus == WifiFormScanStatus.scanning || (!widget.manualSupported && _selected == null)) return;
+    if (widget.scanStatus == WifiFormScanStatus.scanning || (!widget.manualSupported && _selected == null && _targetBssid == null)) return;
     final ssid = _ssidController.text.trim();
     final password = _passwordController.text;
     final secured = _security != WifiSecurity.open;
@@ -141,15 +174,17 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
       _passwordError = secured && password.isEmpty ? '请输入 Wi-Fi 密码' : null;
     });
     if (_ssidError != null || _passwordError != null) return;
+    // A retried scan target keeps its BSSID; a manual target still sends none.
+    final bssid = _selected?.bssid ?? _targetBssid;
     widget.onSubmit(
       StaNetworkConfiguration(
-        provisioningMethod: _selected == null ? ProvisioningMethod.bleManual : ProvisioningMethod.bleScanSelection,
-        selectionMethod: _selected == null ? WifiSelectionMethod.manual : WifiSelectionMethod.scanResult,
+        provisioningMethod: bssid == null ? ProvisioningMethod.bleManual : ProvisioningMethod.bleScanSelection,
+        selectionMethod: bssid == null ? WifiSelectionMethod.manual : WifiSelectionMethod.scanResult,
         ssid: ssid,
-        bssid: _selected?.bssid,
+        bssid: bssid,
         security: _security,
         password: secured ? password : null,
-        hidden: _selected == null && _hidden,
+        hidden: bssid == null && _hidden,
         networkKind: _networkKind,
       ),
     );
@@ -168,6 +203,29 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
       children: [
         Text('填写并确认 Wi-Fi', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: AppSpacing.sm),
+        if (widget.boxCurrentSsid != null) ...[
+          BirdCard(
+            key: const ValueKey('wifi-box-current'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('盒子报告当前已连接：${widget.boxCurrentSsid}${widget.boxReadAt == null ? '（本次读取）' : '（${_formatReadTime(widget.boxReadAt)} 读取）'}'),
+                const Text('来源：盒子网络状态。请确认这就是目标网络；不需要再次输入密码。', style: TextStyle(color: AppColors.inkMuted)),
+                if (widget.onContinueOnCurrentNetwork != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('wifi-continue-current'),
+                      onPressed: widget.onContinueOnCurrentNetwork,
+                      icon: const Icon(Icons.verified_rounded),
+                      label: const Text('盒子已在此网络，直接验证并继续'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         if (widget.onRefreshPhoneWifi != null) ...[
           const Text('读取手机连接的 Wi-Fi 名称需要定位权限；拒绝后仍可手动填写或让盒子搜索。', style: TextStyle(color: AppColors.inkMuted)),
           if (phone != null || widget.initialHint != null)
@@ -191,8 +249,24 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
           ),
         ] else if (widget.initialHint != null)
           Text(widget.initialHint!, key: const ValueKey('wifi-prefill-hint')),
-        if (widget.savedNetwork?.saved == true) ...[
+        if (widget.savedNetwork?.saved == true && !_currentIsSaved) ...[
           Text('盒子已保存配置：${widget.savedNetwork!.ssid ?? '未返回名称'}（盒子记录，不代表手机当前连接）', key: const ValueKey('wifi-box-saved')),
+          if (widget.savedReuse != null) ...[
+            Text(widget.savedReuse!.reason, key: const ValueKey('wifi-reuse-reason')),
+            if (widget.savedReuse!.available && widget.onReuseSavedNetwork != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('wifi-reuse-saved'),
+                  onPressed: widget.onReuseSavedNetwork,
+                  icon: const Icon(Icons.restore_rounded),
+                  label: const Text('复用保存的网络'),
+                ),
+              ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+        ] else if (widget.savedNetwork != null && widget.savedReuse != null && !_currentIsSaved) ...[
+          Text(widget.savedReuse!.reason, key: const ValueKey('wifi-reuse-reason')),
           const SizedBox(height: AppSpacing.sm),
         ],
         if (_networkKind == StaNetworkKind.thisPhoneHotspot) ...[
@@ -208,6 +282,7 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
             _ssidEdited = true;
             _nameEvidence = null;
             _selected = null;
+            _targetBssid = null;
             _clearPassword();
             _ssidError = null;
             _editRevision++;
@@ -225,11 +300,13 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
                   if (value == null || value == _security) return;
                   _security = value;
                   _selected = null;
+                  _targetBssid = null;
                   _clearPassword();
                   _editRevision++;
                 }),
         ),
         if (_selected != null) Text('已选择：${_selected!.bssid} · ${_selected!.rssiDbm} dBm', key: const ValueKey('wifi-selected-source')),
+        if (_selected == null && _targetBssid != null) Text('上次确认的目标：$_targetBssid（重新输入密码即可重试）', key: const ValueKey('wifi-retried-target')),
         if (_security != WifiSecurity.open) ...[
           const SizedBox(height: AppSpacing.sm),
           TextField(

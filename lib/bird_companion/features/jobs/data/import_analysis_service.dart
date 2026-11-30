@@ -32,6 +32,7 @@ class ImportAnalysisService {
   final String Function() newKey;
   final Map<String, Future<ImportStartResult>> _starting = {}, _reading = {};
   final Map<String, String> _startBodies = {};
+  final Map<String, Future<BirdJobStatus>> _controlling = {};
   final Map<String, ImportAnalysisCapability> _capabilities = {};
   Future<void> _writes = Future.value();
   late final String _defaultIntent = newKey();
@@ -51,7 +52,7 @@ class ImportAnalysisService {
     return {for (final entry in (raw['records'] as Map).entries) entry.key.toString(): Map<String, dynamic>.from(entry.value as Map)};
   }
 
-  Future<void> _save(Map<String, dynamic> record, String context, {bool authoritativeSnapshot = false}) {
+  Future<void> _save(Map<String, dynamic> record, String context) {
     final immutable = _clone(record);
     final operation = _writes.catchError((Object _) {}).then((_) async {
       _check(context);
@@ -82,11 +83,12 @@ class ImportAnalysisService {
         }
       }
       final control = saved['cancel'];
-      if (project is String && control is Map && saved['snapshot'] is Map) {
+      if (project is String && control is Map && control['confirmed'] != true && saved['snapshot'] is Map) {
+        // Only the box's own terminal state closes a pending control. Ordinary
+        // progress raises the version too, so a version difference never proves
+        // that the original request was skipped or refused.
         final job = ImportStartResult.fromSnapshot(Map<String, dynamic>.from(saved['snapshot'] as Map), projectId: project).analysisJob;
-        if (job.isTerminal || authoritativeSnapshot && job.version != null && job.version! > (control['version'] as int)) {
-          saved['cancel'] = {...control, 'confirmed': true, 'outcome': job.state.name};
-        }
+        if (job.isTerminal) saved['cancel'] = {...control, 'confirmed': true, 'outcome': job.state.name};
       }
       records[immutable['id'] as String] = saved;
       await cache.write(_slot(immutable['device_id'] as String), {'format': 1, 'records': records});
@@ -256,7 +258,7 @@ class ImportAnalysisService {
     return _accept(record, result, context, phase: 'ready');
   }
 
-  Future<ImportStartResult> _accept(Map<String, dynamic> record, ImportStartResult result, String context, {required String phase, bool controlReceipt = false}) async {
+  Future<ImportStartResult> _accept(Map<String, dynamic> record, ImportStartResult result, String context, {required String phase}) async {
     final project = record['project_id'] as String;
     final previous = snapshot(project);
     if (result.workflow.projectId != project ||
@@ -272,10 +274,10 @@ class ImportAnalysisService {
     );
     record.addAll({'managed': true, 'phase': phase, 'snapshot': merged.toSnapshot()});
     final cancel = record['cancel'];
-    if (cancel is Map && (merged.analysisJob.isTerminal || (!controlReceipt && merged.analysisJob.version != null && merged.analysisJob.version! > (cancel['version'] as int)))) {
+    if (cancel is Map && cancel['confirmed'] != true && merged.analysisJob.isTerminal) {
       record['cancel'] = {...cancel, 'confirmed': true, 'outcome': merged.analysisJob.state.name};
     }
-    await _save(record, context, authoritativeSnapshot: phase == 'ready' && !controlReceipt);
+    await _save(record, context);
     return snapshot(project)!;
   }
 
@@ -313,11 +315,40 @@ class ImportAnalysisService {
     }
   }
 
-  Future<BirdJobStatus> controlAnalysis(String project, String action, int version) async {
+  /// Submits the control intent the user confirmed for one analysis job.
+  ///
+  /// The intent is bound to that job, its project and the box context, never to
+  /// the version the page happened to hold while the confirmation dialog was
+  /// open: ordinary progress raises the version, and it must not turn a
+  /// confirmed cancel into a version error. The latest authoritative task is
+  /// read first and supplies the version actually sent.
+  ///
+  /// A request whose result is unknown keeps its original key, body and version
+  /// until the box answers. Only an explicit 409 proves that exact request was
+  /// refused, which allows a bounded retry on the version that is current then.
+  Future<BirdJobStatus> controlAnalysis(String project, String action, {required String jobId}) {
     final context = _context();
-    var record = _record(project), current = snapshot(project);
-    if (record == null || current == null) throw StateError('请刷新原识别任务后再操作');
-    final pendingBeforeRead = cancelPending(current.analysisJob.id) ? Map<String, dynamic>.from(record['cancel'] as Map) : null;
+    final inflight = '${deviceId()}:$project:$jobId:$action';
+    final existing = _controlling[inflight];
+    if (existing != null) return existing;
+    final request = _control(project, action, jobId, context);
+    _controlling[inflight] = request;
+    return request.whenComplete(() {
+      if (identical(_controlling[inflight], request)) _controlling.remove(inflight);
+    });
+  }
+
+  // Two resubmissions keep a continuously progressing task reachable without
+  // allowing an unbounded version race.
+  static const _maxResubmissions = 2;
+
+  Future<BirdJobStatus> _control(String project, String action, String jobId, String context) async {
+    if (!jobControlActions.contains(action)) throw ArgumentError.value(action, 'action', 'must match birdbox-v1');
+    final stored = _record(project), prior = snapshot(project);
+    if (stored == null || prior == null) throw StateError('请刷新原识别任务后再操作');
+    _checkJob(prior, jobId);
+    final pendingBeforeRead = _pendingControl(stored, jobId, action);
+    var current = prior;
     try {
       current = await refresh(project);
     } catch (_) {
@@ -325,53 +356,107 @@ class ImportAnalysisService {
       if (pendingBeforeRead != null) throw const ImportAnalysisPending(cancel: true);
       rethrow;
     }
-    record = _record(project)!;
-    if (pendingBeforeRead != null) {
-      if (current.analysisJob.isTerminal) return current.analysisJob;
-      if (current.analysisJob.version != pendingBeforeRead['version']) throw const ApiException(message: '任务状态已变化，请重新确认取消', code: 'VERSION_CONFLICT', statusCode: 409);
+    _check(context);
+    var record = _record(project)!;
+    _checkJob(current, jobId);
+    final pending = _pendingControl(record, jobId, action);
+    // The refresh closes a pending control that the box already finished; the
+    // real terminal state (cancelled or completed) is what the user must see.
+    if (current.analysisJob.isTerminal) return current.analysisJob;
+    if (!current.analysisJob.allowsControl(action)) {
+      if (pending != null) throw const ImportAnalysisPending(cancel: true);
+      throw StateError('请刷新原识别任务后再操作');
     }
-    if (current.analysisJob.version != version) throw const ApiException(message: '任务状态已变化，请重新确认操作', code: 'VERSION_CONFLICT', statusCode: 409);
-    if (!current.analysisJob.allowsControl(action)) throw StateError('请刷新原识别任务后再操作');
-    var cancel = record['cancel'] as Map?;
-    if (cancel != null && cancel['confirmed'] != true && (cancel['version'] != version || cancel['action'] != action)) throw const ImportAnalysisPending(cancel: true);
-    cancel = {'job_id': current.analysisJob.id, 'action': action, 'version': version, 'key': 'import-analysis-${current.analysisJob.id}-$action-$version', 'confirmed': false};
-    record['cancel'] = cancel;
-    await _save(record, context);
-    try {
-      final updated = await repository.controlWorkflowJob(current.analysisJob.id, action, version, cancel['key'] as String);
-      _check(context);
-      final merged = ImportStartResult(workflow: current.workflow, importJob: current.importJob, analysisJob: updated);
-      await _accept(record, merged, context, phase: 'ready', controlReceipt: true);
-      // A command ACK that still says queued is not proof of cancellation.
-      if (action == 'cancel' && updated.state != BirdJobState.cancelled) {
-        final refreshed = await refresh(project);
-        if (refreshed.analysisJob.isTerminal) return refreshed.analysisJob;
-        if (!cancelPending(refreshed.analysisJob.id)) throw const ApiException(message: '任务状态已变化，请重新确认取消', code: 'VERSION_CONFLICT', statusCode: 409);
-        if (refreshed.analysisJob.state != BirdJobState.cancelled) throw const ImportAnalysisPending(cancel: true);
-        return refreshed.analysisJob;
-      }
-      record['cancel'] = {...cancel, 'confirmed': true};
+    final latest = current.analysisJob.version;
+    if (latest == null) throw StateError('The task version is unavailable');
+    // Replay an already sent request before forming a new one, so a lost ACK is
+    // never mistaken for a new intent or a new version.
+    var attempt = pending == null || pending['key'] is! String || pending['version'] is! int
+        ? _ControlAttempt(_controlKey(jobId, action, latest), latest)
+        : _ControlAttempt(pending['key'] as String, pending['version'] as int);
+    if (pending == null) {
+      record['cancel'] = {'job_id': jobId, 'action': action, 'version': attempt.version, 'key': attempt.key, 'confirmed': false};
       await _save(record, context);
-      return snapshot(project)!.analysisJob;
-    } on ApiException catch (error) {
-      if (error.statusCode == 409) {
+    }
+    for (var resubmissions = 0; ; resubmissions++) {
+      final key = attempt.key, submitted = attempt.version;
+      try {
+        final updated = await repository.controlWorkflowJob(jobId, action, submitted, key);
+        _check(context);
+        record = _record(project)!;
+        await _accept(record, ImportStartResult(workflow: current.workflow, importJob: current.importJob, analysisJob: updated), context, phase: 'ready');
+        final ack = snapshot(project)!.analysisJob;
+        if (ack.isTerminal || action != 'cancel') return ack;
+        // An accepted cancel is not a cancelled task: ask the box until it
+        // reports a real terminal state.
         try {
-          await refresh(project);
+          current = await refresh(project);
         } catch (_) {
           _check(context);
+          throw const ImportAnalysisPending(cancel: true);
         }
+        if (current.analysisJob.isTerminal) return current.analysisJob;
+        throw const ImportAnalysisPending(cancel: true);
+      } on ApiException catch (error) {
+        _check(context);
+        if (error.statusCode == 409) {
+          // An explicit refusal is a known result, so this request identity is
+          // spent: retire it before forming any new attempt. A task that
+          // finished meanwhile is then reported as the box's real terminal
+          // state, not as a cancellation conflict.
+          record = _record(project)!;
+          final refused = record['cancel'];
+          if (refused is Map && refused['confirmed'] != true && refused['key'] == key) {
+            record['cancel'] = {...refused, 'confirmed': true, 'outcome': 'version_conflict'};
+            await _save(record, context);
+          }
+          ImportStartResult? refreshed;
+          try {
+            refreshed = await refresh(project);
+          } catch (_) {
+            _check(context);
+          }
+          if (refreshed == null) rethrow;
+          current = refreshed;
+          if (current.analysisJob.isTerminal) return current.analysisJob;
+          final next = current.analysisJob.version;
+          if (action != 'cancel' || resubmissions >= _maxResubmissions || next == null || !current.analysisJob.allowsControl(action)) rethrow;
+          attempt = _ControlAttempt(_controlKey(jobId, action, next), next);
+          record = _record(project)!;
+          record['cancel'] = {'job_id': jobId, 'action': action, 'version': next, 'key': attempt.key, 'confirmed': false};
+          await _save(record, context);
+          continue;
+        }
+        record = _record(project)!;
+        final control = record['cancel'] as Map?;
+        if (error.statusCode != null && error.statusCode! >= 400 && error.statusCode! < 500 && !const {408, 429}.contains(error.statusCode) && control is Map) {
+          record['cancel'] = {...control, 'confirmed': true, 'outcome': 'rejected', 'error_code': error.code};
+          await _save(record, context);
+          rethrow;
+        }
+        if (action == 'cancel') throw const ImportAnalysisPending(cancel: true);
+        rethrow;
+      } catch (error) {
+        _check(context);
+        if (error is ImportAnalysisPending || error is ProtocolCompatibilityException) rethrow;
+        if (action == 'cancel' && _pendingControl(_record(project), jobId, action) != null) throw const ImportAnalysisPending(cancel: true);
         rethrow;
       }
-      if (error.statusCode != null && error.statusCode! >= 400 && error.statusCode! < 500 && !const {408, 429}.contains(error.statusCode)) {
-        record['cancel'] = {...cancel, 'confirmed': true, 'outcome': 'rejected', 'error_code': error.code};
-        await _save(record, context);
-        rethrow;
-      }
-      throw const ImportAnalysisPending(cancel: true);
-    } catch (_) {
-      _check(context);
-      throw const ImportAnalysisPending(cancel: true);
     }
+  }
+
+  /// The control action must target the analysis job the user confirmed, in the
+  /// same project on the same box; a different job is a different intent.
+  static void _checkJob(ImportStartResult current, String jobId) {
+    if (current.analysisJob.id != jobId) throw const ProtocolCompatibilityException('analysis_job', '用户确认的识别任务已变化，停止自动操作');
+  }
+
+  static String _controlKey(String jobId, String action, int version) => 'import-analysis-$jobId-$action-$version';
+
+  static Map<String, dynamic>? _pendingControl(Map<String, dynamic>? record, String jobId, String action) {
+    final control = record?['cancel'];
+    if (control is! Map || control['confirmed'] == true || control['job_id'] != jobId || control['action'] != action) return null;
+    return Map<String, dynamic>.from(control);
   }
 
   static Map<String, dynamic> _clone(Map value) => Map<String, dynamic>.from(jsonDecode(jsonEncode(value)) as Map);
@@ -383,4 +468,12 @@ class ImportAnalysisService {
         : v;
     return jsonEncode(sorted(value));
   }
+}
+
+/// One attempt identity for a control request: the box matches replays by key
+/// and validates the version in the same body.
+class _ControlAttempt {
+  const _ControlAttempt(this.key, this.version);
+  final String key;
+  final int version;
 }

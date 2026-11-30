@@ -1,0 +1,64 @@
+{
+  "batch": "F28-B5",
+  "head": "e2823f4d6a6cc968868840feec70c08d7205ae1e",
+  "branch": "thirdtime",
+  "input": "origin/thirdtime e2823f4d6 (B0-B4 handover) plus uncommitted B5 work tree",
+  "generated_at_utc": "2026-11-29T14:41:03.3019116Z",
+  "dart": {
+    "regression": {
+      "command_scope": "test/bird_companion/core test/bird_companion/features test/bird_companion/tasks test/bird_companion/settings test/bird_companion/diagnostics test/bird_companion/app test/bird_companion/simulation test/bird_companion/acceptance --concurrency=4 --timeout=2m",
+      "success": true,
+      "passed": 2628,
+      "failed": 0,
+      "skipped": 10,
+      "elapsed_ms": 200923,
+      "skip_names": [
+        "repeated real HTTP business timeouts no longer downgrade a reachable box",
+        "real Python directAp RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python infrastructureSta RC4 redemption, authenticated REST/WS handoff and restored reuse after transient failure",
+        "real Python: atomic create, same-token replay, preference CAS and copied-file hashes agree",
+        "actual Python HTTP: RC3 DTOs, export failures and >1000 event replay",
+        "real Python: SmartFollow and ordinary CopyJob update metadata without recopy",
+        "real Python page: preview then explicit confirmation and settled report",
+        "current Python: import, incremental Pipeline, one continuous task, pages and hashes",
+        "actual Python HTTP: pause, committed backlog, frozen finish and verified RC3 files",
+        "checked-in external-lab package is intact and remains pending"
+      ]
+    },
+    "focused": {
+      "command_scope": "f28_b5_cancel_race_test, import_analysis_service_test, import_analysis_http_test, f25_b6_import_workflow_ui_test, nov28_import_progress_test, tasks/repository_task_experience_controller_test, tasks/task_navigation_test, nov18_b4_navigation_test, gallery/nov28_retained_copy_test",
+      "success": true,
+      "passed": 131,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "new_tests": {
+    "file": "test/bird_companion/features/tasks/f28_b5_cancel_race_test.dart",
+    "count": 10,
+    "scenarios": [
+      "progress raised the version: one cancel delivered on the current version",
+      "explicit 409 retried on the current version within the bound",
+      "conflict that never clears stops at the bound without claiming the cancel",
+      "ten rapid confirmations share one request and one key",
+      "lost ACK keeps the original key across restart and cancels once",
+      "accepted queued ACK stays pending, never cancelled",
+      "task completed first is reported completed, never cancelled",
+      "progress alone never resolves a pending cancellation",
+      "switching boxes mid-flight cannot write into the new box",
+      "an intent for another analysis job is refused before any request"
+    ]
+  },
+  "static_analysis": "no_issues",
+  "diff_check": "passed_no_output",
+  "final_source_files": 7,
+  "source_hash_mismatch": 0,
+  "real_http_fixture": "in-process mock box with version CAS, passed",
+  "real_python_backend": "not_configured_tests_skipped",
+  "real_k7_cancel": "not_run",
+  "real_two_phone_validation": "not_run",
+  "new_apk_built": false,
+  "committed": false,
+  "a09_status": "app_implemented_local_tests_passed_real_box_validation_pending",
+  "a10_n08_n12_status": "protection_regression_passed_no_component_change"
+}

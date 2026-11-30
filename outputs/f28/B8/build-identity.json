@@ -1,0 +1,68 @@
+{
+  "batch": "F28-B8",
+  "candidate": {
+    "file": "BirdBox-1.14.12-177-debug.apk",
+    "delivery_directory": "build/delivery/f28-b8-candidate-20261130",
+    "sha256": "511f3162fb7a154b0a43ca478f3308ad8f2dddaa3e6ddbc5ce66d19c10b592fe",
+    "bytes": 217729320,
+    "package_id": "deckers.thibault.aves.bird",
+    "application_label": "拍鸟伴侣",
+    "version_name": "1.14.12",
+    "version_code": 177,
+    "flavor": "bird",
+    "build_type": "debug",
+    "target": "lib/main.dart",
+    "min_sdk": 24,
+    "target_sdk": 36,
+    "debuggable": true,
+    "signing_certificate_sha256": "6a2348bbac99751de83a65473ed5641ac4facf7de7192e1375992dac0cc8d6f2",
+    "build_id": "ble-20261130T033113877Z-e1da7ac13b1a",
+    "git_sha": "e2823f4d6a6cc968868840feec70c08d7205ae1e",
+    "working_tree_clean": false,
+    "build_dirty": true,
+    "build_input_source_fingerprint": "e1da7ac13b1ae3d38c572c7ada5406ae05f43b851fa4b34b0666413d07bec8d9",
+    "build_input_file_count": 1349,
+    "releasable": false,
+    "superseded_candidate": {
+      "sha256": "bab5ecb8f794ddc8fe327d6c5773c6f1430b004aca9a63542ff06512cf6690ef",
+      "reason": "在同一版本的最终源码前构建；随后修正了 openWifiProvisioning 的盒子证据沿用与表单重复信息，已删除并用最终源码重建。"
+    },
+    "independent_verification": {
+      "apksigner": "apksigner 37.0.0 verify --print-certs exit 0",
+      "aapt2": "aapt2 dump badging confirms package/version/label/debuggable",
+      "sha256": "recomputed from the built file, matches the manifest",
+      "zip_entries": 598,
+      "zip_duplicate_entries": 0
+    }
+  },
+  "upgrade_compatibility": {
+    "installed_reference": {
+      "apk": "BirdBox-1.14.11-176-debug.apk (v13 baseline from the 2026-11-28 delivery)",
+      "apk_sha256": "9d7cfaeff8a94473844dbedc983d65e4e5cba48bd8023749c1d8efc784c9e8c5",
+      "certificate_sha256": "542da17c96faff1e6c346e9eca9546b09331633b9bfb9ae60c36675e320081b8"
+    },
+    "candidate_certificate_sha256": "6a2348bbac99751de83a65473ed5641ac4facf7de7192e1375992dac0cc8d6f2",
+    "same_application_id": true,
+    "same_certificate": false,
+    "cover_upgrade_possible": false,
+    "blocker": "本机默认 debug keystore 证书（6a2348bb…）与 v13 参考包证书（542da17c…）不同；v13 的 debug 私钥不在本工作区（仓库、1128 返修包 zip、本机 D:/E: 目录均未找到）。",
+    "needed": [
+      "v13 对应机器的 ~/.android/debug.keystore（约 2.6 KB，别名默认 androiddebugkey，口令默认 android），或等价可签名私钥与口令",
+      "收到后两种构建方式任选：把该文件放到构建机 ~/.android/debug.keystore 后重跑 Debug 构建；或设置 AVES_RELEASE_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD 后用 -BuildType Release 构建（证书相同即可覆盖升级）",
+      "若允许卸载重装，必须先明确记录数据丢失范围；B8 原文要求不能以卸载重装替代覆盖升级"
+    ],
+    "without_the_key": "当前 APK 只能在没有安装 v13 的设备上做全新安装验证（功能/网络/任务/相册 A 项与 N 表）；A08 的“保留数据覆盖升级”一项保持受阻，不能记为通过。"
+  },
+  "device_matrix_pending": {
+    "phones": ["OPPO PMA110", "华为 MIS-AL00"],
+    "box": "真实 K7（板端版本与部署需记录）",
+    "order": "先逐项 A01–A11，再原 N 表 N01–N14；每项记录时间、网络角色、操作者与截图/录屏"
+  },
+  "not_run": [
+    "真实 OPPO/华为双机验收",
+    "真实 K7 的取消、停止直连、保存配置复用、CAS 与断电重启",
+    "v13 覆盖升级与保留数据",
+    "APK 与板端/模型版本的端到端联调"
+  ],
+  "generated_at_utc": "2026-11-30T04:10:00Z"
+}

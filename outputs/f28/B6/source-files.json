@@ -1,0 +1,38 @@
+[
+  {
+    "file": "lib/bird_companion/features/connection/domain/sta_network_reuse.dart",
+    "sha256": "e3df54eba90be61eefceac62ce2cd6598a69eb7bde670b4ccda13182721afef1"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/domain/provisioning_models.dart",
+    "sha256": "94424a71cb876d033a0e04d23407a4d0fba62771141f4a88e360af202d79e7f0"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/network_provisioning_cubit.dart",
+    "sha256": "2b4ffd75b5d9cf4b94c278c31645309a0ba2c49ec0093780bcf887317fcdea85"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/pages/network_provisioning_page.dart",
+    "sha256": "307d2873030f085aa4696799f636581760577af9203a2360f921e89f841de82a"
+  },
+  {
+    "file": "lib/bird_companion/features/connection/presentation/widgets/sta_network_form.dart",
+    "sha256": "e552e3351ebbd2b89c3dac7ee03c748ff91351112848a024374e2c739db32e90"
+  },
+  {
+    "file": "lib/bird_companion/core/errors/user_message_mapper.dart",
+    "sha256": "25ab2b35fcc1b6cd83411532ab0d4b675795deb24f160b01f8ba110fafa1fe14"
+  },
+  {
+    "file": "test/bird_companion/features/connection/f28_b6_saved_reuse_test.dart",
+    "sha256": "b70c3e33a01fa0d499b0d7c2d1000a903ec045e17b5afd67c28798831e59c28a"
+  },
+  {
+    "file": "test/bird_companion/features/connection/fakes/fake_provisioning_repository.dart",
+    "sha256": "c760c302da9bd2092ea501d252fd33ecfb86d4e93f4a76818ca3c3a2cd67cd5c"
+  },
+  {
+    "file": "test/bird_companion/settings/network_settings_page_test.dart",
+    "sha256": "0af5d572cc6cd7d5296ebc66731948af96f377c78a3ed61aae4a3aac624a35d7"
+  }
+]

@@ -298,7 +298,7 @@ void main() {
   test('pre-import cancellation persists stable job action key and confirms only box state', () async {
     final env = Environment();
     await env.start();
-    final job = await env.service.controlAnalysis('project-1', 'cancel', 0);
+    final job = await env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1');
     expect(job.state, BirdJobState.cancelled);
     expect(env.service.cancelPending(job.id), isFalse);
     expect(env.backend.controls.single, ('analysis-project-1', 'cancel', 0, 'import-analysis-analysis-project-1-cancel-0'));
@@ -317,25 +317,30 @@ void main() {
       } else {
         env.backend.beforeControlError = const ApiException(message: 'not received');
       }
-      await expectLater(env.service.controlAnalysis('project-1', 'cancel', 0), throwsA(isA<ImportAnalysisPending>().having((e) => e.cancel, 'cancel', true)));
+      await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ImportAnalysisPending>().having((e) => e.cancel, 'cancel', true)));
       expect(env.service.cancelPending('analysis-project-1'), isTrue);
       expect(env.service.snapshot('project-1')!.analysisJob.state, BirdJobState.queued);
       env.restartPhone();
-      final recovered = await env.service.controlAnalysis('project-1', 'cancel', 0);
+      final recovered = await env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1');
       expect(recovered.state, BirdJobState.cancelled);
       expect(env.backend.controls.map((c) => c.$4).toSet(), hasLength(1));
       expect(env.backend.controls, hasLength(applied ? 1 : 2));
     });
   }
 
-  test('pending cancel encountering newer run requires fresh user confirmation and sends no changed CAS', () async {
+  test('pending cancel keeps the original request identity when the box ran a newer version without refusing it', () async {
     final env = Environment();
     await env.start();
     env.backend.beforeControlError = const ApiException(message: 'lost');
-    await expectLater(env.service.controlAnalysis('project-1', 'cancel', 0), throwsA(isA<ImportAnalysisPending>()));
+    await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ImportAnalysisPending>()));
     env.backend.current['project-1'] = result('project-1', version: 3, state: BirdJobState.running, dispatch: 'dispatched');
-    await expectLater(env.service.controlAnalysis('project-1', 'cancel', 3), throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 409)));
-    expect(env.backend.controls, hasLength(1));
+    // A newer version alone is not proof that the original request was skipped:
+    // the service replays the same key and version, and only an explicit box
+    // refusal may form a new request.
+    await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ImportAnalysisPending>()));
+    expect(env.backend.controls.map((c) => c.$4).toSet(), hasLength(1));
+    expect(env.backend.controls.map((c) => c.$3).toSet(), {0});
+    expect(env.service.cancelPending('analysis-project-1'), isTrue);
     expect(env.service.snapshot('project-1')!.analysisJob.state, BirdJobState.running);
   });
 
@@ -343,7 +348,7 @@ void main() {
     final env = Environment();
     await env.start();
     env.backend.beforeControlError = const ApiException(message: 'not ready', code: 'import_analysis_not_prepared', statusCode: 422);
-    await expectLater(env.service.controlAnalysis('project-1', 'cancel', 0), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'import_analysis_not_prepared')));
+    await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'import_analysis_not_prepared')));
     expect(env.service.cancelPending('analysis-project-1'), isFalse);
   });
 
@@ -356,14 +361,14 @@ void main() {
     }
     await env.service.refresh('project-1');
     env.backend.beforeControlError = const ApiException(message: 'lost cancel');
-    await expectLater(env.service.controlAnalysis('project-1', 'cancel', 0), throwsA(isA<ImportAnalysisPending>()));
+    await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ImportAnalysisPending>()));
     env.backend.readError = StateError('status offline');
     env.backend.responseGate!.complete();
     await assertion;
     expect(env.service.cancelPending('analysis-project-1'), isTrue);
     expect(env.service.snapshot('project-1')!.analysisJob.state, BirdJobState.queued);
     env.backend.readError = null;
-    await env.service.controlAnalysis('project-1', 'cancel', 0);
+    await env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1');
     expect(env.backend.controls.map((c) => c.$4).toSet(), hasLength(1));
   });
 
@@ -372,7 +377,7 @@ void main() {
     await env.start();
     env.backend.ackQueued = true;
     env.backend.afterControl = () => env.backend.readError = StateError('lost query');
-    await expectLater(env.service.controlAnalysis('project-1', 'cancel', 0), throwsA(isA<ImportAnalysisPending>()));
+    await expectLater(env.service.controlAnalysis('project-1', 'cancel', jobId: 'analysis-project-1'), throwsA(isA<ImportAnalysisPending>()));
     expect(env.service.cancelPending('analysis-project-1'), isTrue);
     expect(env.service.snapshot('project-1')!.analysisJob.state, BirdJobState.queued);
   });

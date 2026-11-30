@@ -252,6 +252,12 @@ void main() {
     await tester.pumpAndSettle();
 
     Future<void> tap(String text) async {
+      // The B6.1 form adds the current-network and saved-config entries above the
+      // scan results, so a target may start below the built viewport.
+      if (find.text(text).evaluate().isEmpty) {
+        await tester.dragUntilVisible(find.text(text), find.byType(ListView).first, const Offset(0, -160));
+        await tester.pumpAndSettle();
+      }
       await tester.ensureVisible(find.text(text));
       await tester.tap(find.text(text));
       await tester.pumpAndSettle();
@@ -271,6 +277,8 @@ void main() {
 
     await tap('搜索附近 Wi-Fi');
     await tap('BirdLab-5G');
+    await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+    await tester.pumpAndSettle();
     expect(formValues(), ['BirdLab-5G', '']);
     await back();
     await tap('停止盒子直连');

@@ -147,26 +147,23 @@ class JobCenterCubit extends Cubit<JobCenterState> {
       );
       return;
     }
-    final version = current.version;
-    if (version == null) {
-      emit(
-        state.copyWith(
-          error: StateError('The task version is unavailable'),
-        ),
-      );
-      return;
-    }
     emit(state.copyWith(actingJobId: jobId, clearError: true));
     try {
       final project = current.sourceProjectId;
       final managed = project != null && await importAnalysis?.ensureOwner(project) == true;
       if (managed && current.type == BirdJobType.import) throw StateError('请通过原识别任务取消后续识别');
-      final updated = managed && current.type == BirdJobType.analysis
-          ? await importAnalysis!.controlAnalysis(project, wireAction, version)
+      final ownedAnalysis = managed && current.type == BirdJobType.analysis;
+      // The box-owned workflow re-reads the task and submits the confirmed
+      // intent for this job, so a stale page version never blocks it.
+      final version = current.version;
+      if (!ownedAnalysis && version == null) throw StateError('The task version is unavailable');
+      final updated =
+          ownedAnalysis
+          ? await importAnalysis!.controlAnalysis(project, wireAction, jobId: jobId)
           : await _repository.control(
               jobId,
               wireAction,
-              version: version,
+              version: version!,
             );
       final jobs = state.jobs.map((job) => job.id == jobId && updated.canReplace(job) ? updated : job).toList();
       _dataChanges?.publish({AppDataResource.jobs, AppDataResource.device}, reason: 'job_$action');

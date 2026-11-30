@@ -9,6 +9,7 @@ import 'package:aves/bird_companion/core/widgets/error_notice.dart';
 import 'package:aves/bird_companion/features/connection/data/platform/phone_wifi_platform.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_error.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_models.dart';
+import 'package:aves/bird_companion/features/connection/domain/sta_network_reuse.dart';
 import 'package:aves/bird_companion/features/connection/domain/wifi_qr_credentials.dart';
 import 'package:aves/bird_companion/features/connection/presentation/network_provisioning_cubit.dart';
 import 'package:aves/bird_companion/features/connection/presentation/pages/wifi_qr_scanner_page.dart';
@@ -248,15 +249,22 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
       final formPhase =
           const {NetworkProvisioningPhase.enteringWifiManually, NetworkProvisioningPhase.scanningWifi, NetworkProvisioningPhase.choosingWifiNetwork}.contains(state.phase) ||
           (state.failureOrigin == NetworkProvisioningFailureOrigin.wifiScan && const {NetworkProvisioningPhase.failure, NetworkProvisioningPhase.cancelled}.contains(state.phase));
+      final savedSta = state.observedSta ?? cubit.savedStaSnapshot;
+      final reuse = StaSavedReuseOption.of(capabilities: state.capabilities, saved: savedSta);
       final content = formPhase
           ? StaNetworkForm(
               key: ValueKey('wifi-form-${state.trustedDeviceId}'),
               initialNetworkKind: _initialNetworkKind,
+              initialTarget: state.lastWifiTarget,
               phoneWifi: _phoneSnapshot,
               readingPhoneWifi: _readingPhoneWifi,
               onRefreshPhoneWifi: state.capabilities?.wifiManual == true ? () => unawaited(_connectCurrentPhoneWifi(cubit)) : null,
               manualSupported: state.capabilities?.wifiManual == true,
-              savedNetwork: cubit.savedStaSnapshot,
+              savedNetwork: savedSta,
+              savedReuse: savedSta == null ? null : reuse,
+              boxCurrentSsid: cubit.canContinueOnCurrentNetwork ? state.observedSta?.ssid : null,
+              boxReadAt: state.boxNetworkReadAt,
+              onContinueOnCurrentNetwork: cubit.canContinueOnCurrentNetwork ? () => unawaited(cubit.continueOnCurrentNetwork()) : null,
               networks: state.wifiNetworks,
               scanStatus: switch (state.phase) {
                 NetworkProvisioningPhase.scanningWifi => WifiFormScanStatus.scanning,
@@ -337,6 +345,7 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
                 onBack: widget.onBack,
                 onRetry: _canRetryDpp(state) ? () => unawaited(cubit.startDppProvisioning()) : null,
                 onRetrySave: () => unawaited(cubit.retryCredentialSave()),
+                onRetryWithPassword: state.failureOrigin == NetworkProvisioningFailureOrigin.wifiJoin && cubit.canRetryLastWifiTarget ? cubit.retryLastWifiTarget : null,
                 onReauthorize: widget.onReauthorize,
                 onScanWifiQr: () => unawaited(_openWifiQrScanner(cubit)),
                 onChooseNetwork: () => _showConventionalWifiOptions(state.capabilities, cubit),
@@ -583,6 +592,7 @@ class _FailureView extends StatelessWidget {
     this.failureOrigin,
     this.onRetry,
     this.onRetrySave,
+    this.onRetryWithPassword,
     this.onReauthorize,
   });
   final Object? error;
@@ -592,7 +602,16 @@ class _FailureView extends StatelessWidget {
   final VoidCallback onChooseNetwork;
   final VoidCallback? onRetry;
   final VoidCallback? onRetrySave;
+
+  /// Returns to the form with the confirmed target preserved, so a failed join
+  /// only needs a new password instead of a full re-selection.
+  final VoidCallback? onRetryWithPassword;
   final VoidCallback? onReauthorize;
+
+  /// Only a real authentication rejection blames the password; a missing, weak
+  /// or timed-out network must not be presented as a wrong password.
+  static bool isCredentialFailure(Object? error) =>
+      error is ProvisioningException && const {ProvisioningErrorCode.wifiPasswordInvalid, ProvisioningErrorCode.dppAuthenticationFailed}.contains(error.code);
 
   @override
   Widget build(BuildContext context) {
@@ -625,10 +644,23 @@ class _FailureView extends StatelessWidget {
         if (joinFailed) ...[
           Text('加入 Wi-Fi 失败', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.xs),
-          const Text('盒子没能加入这个 Wi-Fi。上一次可用的网络不会被这次尝试覆盖，也不需要重新配对。'),
+          Text(
+            isCredentialFailure(error)
+                ? '目标网络名称已保留，请重新输入密码后重试。上一次可用的网络不会被这次尝试覆盖。'
+                : '盒子没能加入这个网络。上一次可用的网络不会被这次尝试覆盖，也不需要重新配对。',
+          ),
           const SizedBox(height: AppSpacing.md),
         ],
         ErrorNotice(title: message.title, message: message.message),
+        if (onRetryWithPassword != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          BirdButton(
+            key: const ValueKey('wifi-retry-password'),
+            label: isCredentialFailure(error) ? '重新输入密码' : '修改目标后重试',
+            onPressed: onRetryWithPassword,
+            icon: const Icon(Icons.password_rounded),
+          ),
+        ],
         if (onRetry != null) ...[
           const SizedBox(height: AppSpacing.md),
           BirdButton(label: '重新尝试安全共享', onPressed: onRetry),

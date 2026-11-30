@@ -334,6 +334,7 @@ final class DeviceCapabilities {
     required this.apBand24Ghz,
     required this.apBand5Ghz,
     this.pairingPreflightV1 = false,
+    this.staSavedConfigReuse = false,
   });
 
   final bool directAp;
@@ -352,6 +353,11 @@ final class DeviceCapabilities {
   /// Optional 2026-10-19 extension. Absence means the public reset protocol is unavailable.
   final bool pairingPreflightV1;
 
+  /// Optional extension declaring a password-less reuse of the box's own saved
+  /// STA configuration. Absence means the entry stays unavailable and explains
+  /// why; the App never simulates reuse with an empty password.
+  final bool staSavedConfigReuse;
+
   bool get dppUsableByBox => dppEnrolleeSupported && dppSupportedAkm.any(const {'psk', 'sae'}.contains);
 
   factory DeviceCapabilities.fromJson(Map<String, dynamic> json) {
@@ -369,6 +375,7 @@ final class DeviceCapabilities {
       'ap_band_2_4_ghz',
       'ap_band_5_ghz',
       'pairing_preflight_v1',
+      'sta_saved_config_reuse_v1',
     };
     _rejectUnknownKeys(json, keys, 'capabilities');
     final akm = _requiredStringList(json, 'dpp_supported_akm').toSet();
@@ -393,6 +400,7 @@ final class DeviceCapabilities {
       apBand24Ghz: _requiredBool(json, 'ap_band_2_4_ghz'),
       apBand5Ghz: _requiredBool(json, 'ap_band_5_ghz'),
       pairingPreflightV1: json.containsKey('pairing_preflight_v1') ? _requiredBool(json, 'pairing_preflight_v1') : false,
+      staSavedConfigReuse: json.containsKey('sta_saved_config_reuse_v1') ? _requiredBool(json, 'sta_saved_config_reuse_v1') : false,
     );
   }
 }

@@ -143,22 +143,51 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('version changes refresh UI and require a second user operation, never automatic cancellation with newer CAS', (tester) async {
+  testWidgets('progress that raised the version does not block the confirmed cancellation', (tester) async {
     final deps = _Dependencies()..existing();
     addTearDown(deps.close);
     await mount(tester, deps);
+    // The page still holds version 0 while the box has moved on to 3 because
+    // recognition progressed; the confirmed intent must still be delivered.
     deps.jobRepository.backend.current['project-1'] = fixture.result('project-1', version: 3, state: BirdJobState.running, dispatch: 'dispatched');
     final cancelled = controller(tester).controlJob('analysis-project-1', TaskAction.cancel);
-    final assertion = expectLater(cancelled, throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 409)));
     await tester.pumpAndSettle();
-    await assertion;
-    expect(deps.jobRepository.backend.controls, isEmpty);
-    expect(controller(tester).jobs.singleWhere((j) => j.id == 'analysis-project-1').version, 3);
-    final confirmedAgain = controller(tester).controlJob('analysis-project-1', TaskAction.cancel);
-    await tester.pumpAndSettle();
-    await confirmedAgain;
+    await cancelled;
+    expect(deps.jobRepository.backend.controls.single.$2, 'cancel');
     expect(deps.jobRepository.backend.controls.single.$3, 3);
     expect(controller(tester).taskById('analysis-project-1').state, TaskRunState.cancelled);
+    expect(controller(tester).taskById('analysis-project-1').pendingCancellation, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('cancel confirmation stays open while progress advances and delivers one cancel on the latest version', (tester) async {
+    final deps = _Dependencies()..existing();
+    addTearDown(deps.close);
+    await mount(tester, deps);
+    final home = controller(tester);
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => TaskDetailPage(controller: home, taskId: 'analysis-project-1', onControl: home.controlJob),
+            ),
+          ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消任务？'), findsOneWidget);
+    // The dialog stays open while the box keeps working; nothing was confirmed yet.
+    deps.jobRepository.backend.current['project-1'] = fixture.result('project-1', version: 5, state: BirdJobState.running, dispatch: 'dispatched');
+    await tester.pumpAndSettle();
+    expect(deps.jobRepository.backend.controls, isEmpty);
+    await tester.tap(find.text('确认取消'));
+    await tester.pumpAndSettle();
+    expect(deps.jobRepository.backend.controls, hasLength(1));
+    expect(deps.jobRepository.backend.controls.single.$3, 5);
+    expect(home.taskById('analysis-project-1').state, TaskRunState.cancelled);
+    expect(find.text('已取消'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

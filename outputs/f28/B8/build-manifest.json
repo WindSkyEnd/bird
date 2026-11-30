@@ -1,0 +1,34 @@
+﻿{
+    "schema_version":  1,
+    "generated_at_utc":  "2026-11-30T03:31:50.8842241+00:00",
+    "mode":  "Normal",
+    "delivery_role":  "app_board_backend_integration",
+    "official_delivery_flavor":  "bird",
+    "source":  {
+                   "git_sha":  "e2823f4d6a6cc968868840feec70c08d7205ae1e",
+                   "working_tree_clean":  false,
+                   "build_dirty":  true,
+                   "build_id":  "ble-20261130T033113877Z-e1da7ac13b1a",
+                   "source_fingerprint":  "e1da7ac13b1ae3d38c572c7ada5406ae05f43b851fa4b34b0666413d07bec8d9",
+                   "build_input_source_fingerprint":  "e1da7ac13b1ae3d38c572c7ada5406ae05f43b851fa4b34b0666413d07bec8d9",
+                   "build_input_file_count":  1349,
+                   "version_name":  "1.14.12",
+                   "version_code":  177
+               },
+    "releasable":  false,
+    "artifacts":  [
+                      {
+                          "file":  "BirdBox-1.14.12-177-debug.apk",
+                          "package_id":  "deckers.thibault.aves.bird",
+                          "flavor":  "bird",
+                          "build_type":  "debug",
+                          "target":  "lib/main.dart",
+                          "scan_permission_policy":  "never_for_location",
+                          "scan_strategy_fallback_enabled":  true,
+                          "manifest_change_network_state_verified":  true,
+                          "bytes":  217729320,
+                          "sha256":  "511f3162fb7a154b0a43ca478f3308ad8f2dddaa3e6ddbc5ce66d19c10b592fe",
+                          "signing_certificate_sha256":  "6a2348bbac99751de83a65473ed5641ac4facf7de7192e1375992dac0cc8d6f2"
+                      }
+                  ]
+}

@@ -145,7 +145,7 @@ void main() {
     await open();
     final service = phone();
     final started = await service.start(name: 'Cancel before import', cardId: 'card-mock-001', analysis: const AutoAnalysisRequest());
-    await service.controlAnalysis(started.workflow.projectId, 'cancel', started.analysisJob.version!);
+    await service.controlAnalysis(started.workflow.projectId, 'cancel', jobId: started.analysisJob.id);
     await box.completeJob(started.importJob.id);
     final restored = await phone().refresh(started.workflow.projectId);
     expect(restored.analysisJob.state, BirdJobState.cancelled);
@@ -153,6 +153,54 @@ void main() {
     final actions = requests.where((r) => r.$1 == 'POST' && r.$2.endsWith('/actions'));
     expect(actions.single.$3, isNotEmpty);
     expect(box.jobs.where((j) => j['job_type'] == 'analysis'), hasLength(1));
+  });
+
+  test('cancel is delivered while recognition keeps advancing instead of rejecting the old page version', () async {
+    await open(ticker: true);
+    final service = phone();
+    final started = await service.start(name: 'Progress then cancel', cardId: 'card-mock-001', analysis: const AutoAnalysisRequest());
+    BirdJobStatus analysis() => BirdJobStatus.fromJson(Map<String, dynamic>.from(box.jobs.singleWhere((j) => j['job_id'] == started.analysisJob.id)));
+    await box.completeJob(started.importJob.id);
+    now = now.add(const Duration(seconds: 4));
+    await Future<void>.delayed(const Duration(milliseconds: 1150));
+    expect(analysis().state, BirdJobState.running);
+    expect(analysis().version, greaterThan(started.analysisJob.version!));
+    // The phone still holds the first receipt, exactly like a confirmation
+    // dialog that stayed open while the box kept recognising.
+    expect(service.snapshot(started.workflow.projectId)!.analysisJob.version, started.analysisJob.version);
+    final cancelled = await service.controlAnalysis(started.workflow.projectId, 'cancel', jobId: started.analysisJob.id);
+    expect(cancelled.state, BirdJobState.cancelled);
+    expect(analysis().state, BirdJobState.cancelled);
+    expect(service.cancelPending(started.analysisJob.id), isFalse);
+    expect(requests.where((r) => r.$1 == 'POST' && r.$2.endsWith('/actions')), hasLength(1));
+  });
+
+  test('lost cancel ACK converges from the box status and never sends a second cancel', () async {
+    await open();
+    var lose = true;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onResponse: (response, handler) {
+          if (lose && response.requestOptions.method == 'POST' && response.requestOptions.path.endsWith('/actions')) {
+            lose = false;
+            handler.reject(DioException(requestOptions: response.requestOptions, type: DioExceptionType.connectionError));
+          } else {
+            handler.next(response);
+          }
+        },
+      ),
+    );
+    final first = phone();
+    final started = await first.start(name: 'Lost cancel', cardId: 'card-mock-001', analysis: const AutoAnalysisRequest());
+    await expectLater(first.controlAnalysis(started.workflow.projectId, 'cancel', jobId: started.analysisJob.id), throwsA(isA<ImportAnalysisPending>()));
+    expect(first.cancelPending(started.analysisJob.id), isTrue);
+    // The box applied the cancel; only the ACK was lost.
+    expect(BirdJobStatus.fromJson(Map<String, dynamic>.from(box.jobs.singleWhere((j) => j['job_id'] == started.analysisJob.id))).state, BirdJobState.cancelled);
+    final restored = phone();
+    final resolved = await restored.controlAnalysis(started.workflow.projectId, 'cancel', jobId: started.analysisJob.id);
+    expect(resolved.state, BirdJobState.cancelled);
+    expect(restored.cancelPending(started.analysisJob.id), isFalse);
+    expect(requests.where((r) => r.$1 == 'POST' && r.$2.endsWith('/actions')), hasLength(1));
   });
 
   test('source import failure stops original analysis with actual source error', () async {

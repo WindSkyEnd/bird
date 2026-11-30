@@ -22,7 +22,7 @@ final class FakeStaConfigObservation {
   final bool passwordProvided;
 }
 
-class FakeProvisioningRepository implements ProvisioningRepository, DppAvailabilityRepository, ProvisioningSessionRepository, BleScanDiagnosticsRepository {
+class FakeProvisioningRepository implements ProvisioningRepository, DppAvailabilityRepository, ProvisioningSessionRepository, BleScanDiagnosticsRepository, ProvisioningEndpointSnapshot, ProvisioningNetworkStatusVerifier {
   FakeProvisioningRepository({
     Iterable<ProvisioningDevice> devices = const [],
     this.deviceInfo,
@@ -146,6 +146,22 @@ class FakeProvisioningRepository implements ProvisioningRepository, DppAvailabil
     calls.add('getNetworkStatus');
     if (networkStatusError != null) throw networkStatusError!;
     return networkStatus ?? (throw StateError('networkStatus must be configured'));
+  }
+
+  /// Last identity-correlated status read, mirroring the production snapshot view.
+  @override
+  ProvisioningNetworkStatus? get lastNetworkSnapshot => networkStatus;
+
+  /// Business verification of a resumed terminal. Records the calls instead of
+  /// reaching a real box.
+  final verifiedStatuses = <ProvisioningNetworkStatus>[];
+  Object? verifyNetworkStatusError;
+
+  @override
+  Future<void> verifyNetworkStatus(ProvisioningNetworkStatus status) async {
+    calls.add('verifyNetworkStatus');
+    if (verifyNetworkStatusError != null) throw verifyNetworkStatusError!;
+    verifiedStatuses.add(status);
   }
 
   @override

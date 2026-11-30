@@ -1,0 +1,56 @@
+{
+  "session": "F28-B8 real-device install smoke",
+  "generated_at_utc": "2026-11-30T03:56:00Z",
+  "device": {
+    "serial": "9d7e1ddc",
+    "model": "23113RKC6C",
+    "product": "vermeer",
+    "note": "不是交接单指定的 OPPO PMA110 / 华为 MIS-AL00，属于临时查看用机"
+  },
+  "before": {
+    "package": "deckers.thibault.aves.bird",
+    "versionName": "1.14.11",
+    "versionCode": 176,
+    "firstInstallTime": "2026-11-26 12:50:52",
+    "lastUpdateTime": "2026-11-26 12:50:52"
+  },
+  "install": {
+    "command": "adb install -r build/delivery/f28-b8-candidate-20261130/BirdBox-1.14.12-177-debug.apk",
+    "result": "Success",
+    "mode": "replace (keep data), no uninstall",
+    "apk_sha256": "511f3162fb7a154b0a43ca478f3308ad8f2dddaa3e6ddbc5ce66d19c10b592fe",
+    "apk_certificate_sha256": "6a2348bbac99751de83a65473ed5641ac4facf7de7192e1375992dac0cc8d6f2"
+  },
+  "after": {
+    "versionName": "1.14.12",
+    "versionCode": 177,
+    "firstInstallTime": "2026-11-26 12:50:52",
+    "lastUpdateTime": "2026-11-30 11:54:01",
+    "data_preserved": true,
+    "data_evidence": "run-as 列出 app_flutter/files/code_cache 更新于 2026-11-30 11:54，cache 与 databases 仍为 2026-11-26 12:51；firstInstallTime 未变化，说明是原地更新而非重装",
+    "launch": "deckers.thibault.aves.bird/deckers.thibault.aves.MainActivity 获得焦点",
+    "visible_screen": "查找盒子：蓝牙未连接、暂未发现盒子（未连接盒子）",
+    "crash_in_recent_logcat": false
+  },
+  "screenshot": [
+    "本机保留、未入库：outputs/f28/B8/device/launch-20261130.png（首次截图时通知栏下拉遮住界面）",
+    "本机保留、未入库：outputs/f28/B8/device/launch2-20261130.png（关闭通知栏后：查找盒子页面）"
+  ],
+  "simulated_box_session": {
+    "mock_box": "tool/mock_box_server/server.dart --quick --auto-smart-follow --host=0.0.0.0 --port=8787，照片 60 张，未开鉴权",
+    "tunnel": "adb reverse tcp:8787 tcp:8787；手机侧 curl http://127.0.0.1:8787/health 返回 200",
+    "sim_apk": "BirdBox-Sim-1.14.12-177-debug.apk（flavor birdSim，package deckers.thibault.aves.bird.sim）",
+    "sim_apk_sha256": "da16375d1b530e184f2f0f3e09937155dfe9a104642106858e82e5bacf5c2312",
+    "sim_device_id": "bbx-b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7",
+    "sim_pairing_code": "123456",
+    "note": "Normal(bird) 包首发页要求真 BLE，连不上 HTTP 模拟盒子；因此另外安装 birdSim 包用于点击检查。BLE/Wi-Fi/DPP 为假，不能替代 A01–A05 的真实网络证据。"
+  },
+  "certificate_note": {
+    "important": "install -r 成功说明这台手机原先装的 1.14.11+176 与本次候选使用同一把 debug 证书（6a2348bb…）。因此本次成功升级不能作为“覆盖同事交付的 v13 包（证书 542da17c…）”的证据。",
+    "still_open": "A08 对交付 v13 包的保留数据覆盖升级仍受阻，需要 v13 私钥；本次仅证明本机证书体系下 1.14.11+176 → 1.14.12+177 的原地升级与数据保留可用。"
+  },
+  "environment_notes": [
+    "手机 WLAN 处于关闭状态（下拉通知栏显示“WLAN 已关闭”）。",
+    "蓝牙未连接、扫描不到盒子；要验证连接/网络/任务链路需先开蓝牙并让盒子进入可发现状态。"
+  ]
+}

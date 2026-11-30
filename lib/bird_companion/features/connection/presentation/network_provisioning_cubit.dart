@@ -9,6 +9,7 @@ import 'package:aves/bird_companion/features/connection/presentation/direct_ap_h
 import 'package:aves/bird_companion/features/connection/domain/provisioning_error.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_models.dart';
 import 'package:aves/bird_companion/features/connection/domain/provisioning_repository.dart';
+import 'package:aves/bird_companion/features/connection/domain/sta_network_reuse.dart';
 import 'package:aves/bird_companion/features/connection/domain/wifi_qr_credentials.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -60,6 +61,9 @@ final class NetworkProvisioningState {
     this.directApSsid,
     this.failureOrigin,
     this.observedMode,
+    this.observedSta,
+    this.boxNetworkReadAt,
+    this.lastWifiTarget,
   });
 
   final NetworkProvisioningPhase phase;
@@ -83,6 +87,16 @@ final class NetworkProvisioningState {
   /// Set only when the failure came from joining the target Wi-Fi.
   final NetworkProvisioningFailureOrigin? failureOrigin;
 
+  /// Box-side STA view from the most recent status read, with the time it was read.
+  /// Presentation uses it to show the current network and to offer a direct
+  /// verification instead of asking for the password again.
+  final InfrastructureStaSnapshot? observedSta;
+  final DateTime? boxNetworkReadAt;
+
+  /// The target the user already confirmed. Holds no password; a retry only
+  /// restores the name, security type and network identity.
+  final WifiJoinTarget? lastWifiTarget;
+
   NetworkProvisioningState copyWith({
     NetworkProvisioningPhase? phase,
     String? trustedDeviceId,
@@ -102,6 +116,9 @@ final class NetworkProvisioningState {
     bool? canCancel,
     String? directApSsid,
     NetworkProvisioningFailureOrigin? failureOrigin,
+    InfrastructureStaSnapshot? observedSta,
+    DateTime? boxNetworkReadAt,
+    WifiJoinTarget? lastWifiTarget,
     bool clearFailureOrigin = false,
     bool clearOperation = false,
     bool clearOperationState = false,
@@ -131,6 +148,9 @@ final class NetworkProvisioningState {
     canCancel: canCancel ?? this.canCancel,
     directApSsid: directApSsid ?? this.directApSsid,
     failureOrigin: clearFailureOrigin ? null : failureOrigin ?? this.failureOrigin,
+    observedSta: observedSta ?? this.observedSta,
+    boxNetworkReadAt: boxNetworkReadAt ?? this.boxNetworkReadAt,
+    lastWifiTarget: lastWifiTarget ?? this.lastWifiTarget,
   );
 }
 
@@ -487,7 +507,7 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
           'base_uri_present': status.baseUri != null,
         },
       );
-      emit(state.copyWith(observedMode: status.activeMode));
+      emit(_observed(state, status));
       if (reconcileStop && _lastStopOperationId != null && status.operationId == _lastStopOperationId && !status.busy && status.activeMode != ProvisioningNetworkMode.directAp) {
         _finishResume(request);
         _beginIntent('resume_stop_terminal');
@@ -627,6 +647,14 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
 
   Future<T> _boundedResume<T>(_NetworkResume request, Future<T> work) => _boundedNetworkRead(work, request.token);
 
+  /// Records the box's own STA view and when it was read, so the page can show
+  /// the source and read time instead of implying a phone-side guess.
+  NetworkProvisioningState _observed(NetworkProvisioningState base, ProvisioningNetworkStatus status) => base.copyWith(
+    observedMode: status.activeMode,
+    observedSta: status.infrastructureSta,
+    boxNetworkReadAt: DateTime.now(),
+  );
+
   Future<T> _boundedNetworkRead<T>(Future<T> work, CancelToken token) async {
     final deadline = Completer<T>();
     final timer = Timer(statusReadTimeout, () => deadline.completeError(TimeoutException('Network status read deadline')));
@@ -760,11 +788,20 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
     _lastStopOperationId = null;
     final generation = ++_generation;
     _clearScanAccumulator();
+    // The status read that led here stays valid evidence for the same box: the
+    // form must be able to show "the box is already on this network" and the
+    // saved-config reason without waiting for another read.
+    final previous = state;
+    final sameDevice = previous.trustedDeviceId == info.deviceId;
     emit(
       NetworkProvisioningState(
         phase: info.capabilities.infrastructureSta ? NetworkProvisioningPhase.choosingWifiMethod : NetworkProvisioningPhase.methodUnavailable,
         trustedDeviceId: info.deviceId,
         capabilities: info.capabilities,
+        observedMode: sameDevice ? previous.observedMode : null,
+        observedSta: sameDevice ? previous.observedSta : null,
+        boxNetworkReadAt: sameDevice ? previous.boxNetworkReadAt : null,
+        lastWifiTarget: sameDevice ? previous.lastWifiTarget : null,
         dppAvailability: info.capabilities.dppUsableByBox ? null : const DppAvailability.unavailable(),
         dppAvailabilityChecking: info.capabilities.infrastructureSta && info.capabilities.dppUsableByBox,
       ),
@@ -925,6 +962,7 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
         phase: NetworkProvisioningPhase.configuringSta,
         failureOrigin: NetworkProvisioningFailureOrigin.wifiJoin,
         operationState: NetworkOperationState.credentialsReceived,
+        lastWifiTarget: WifiJoinTarget.fromConfiguration(configuration),
         clearOperation: true,
         clearBaseUri: true,
         clearError: true,
@@ -953,6 +991,104 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   }
 
   Future<void> submitWifiQrCredentials(WifiQrCredentials credentials) => submitStaConfiguration(credentials.toStaNetworkConfiguration());
+
+  /// Continues on the network the box already reports.
+  ///
+  /// This is the first N04 case: when the box is already on the target network
+  /// there is nothing to configure, so the App re-reads the authoritative state,
+  /// verifies the business endpoint and keeps the same ownership rules as any
+  /// resumed terminal. It never sends `set_sta_config` and never reuses a stored
+  /// password.
+  Future<void> continueOnCurrentNetwork() async {
+    if (isClosed || networkOperationBusy || directApHandoff?.state.active == true) return;
+    final generation = ++_generation;
+    emit(
+      state.copyWith(
+        phase: NetworkProvisioningPhase.confirmingNetwork,
+        operationState: NetworkOperationState.staConnected,
+        clearError: true,
+        clearFailureOrigin: true,
+        canCancel: false,
+      ),
+    );
+    _trace('current_network_verify_started');
+    try {
+      final status = await _repository.getNetworkStatus().timeout(statusReadTimeout);
+      if (isClosed || generation != _generation) return;
+      emit(_observed(state, status));
+      final mode = status.activeMode;
+      final terminal =
+          (mode == ProvisioningNetworkMode.infrastructureSta && status.operationState == NetworkOperationState.staConnected) ||
+          (mode == ProvisioningNetworkMode.directAp && status.operationState == NetworkOperationState.apReady);
+      if (status.busy || !terminal || status.baseUri == null) throw const NetworkStatusConfirmationException();
+      if (directApHandoff != null) {
+        if (mode == ProvisioningNetworkMode.infrastructureSta) {
+          _staReady(status.baseUri!, status.operationId ?? 'existing-sta');
+        } else {
+          _directApReady(status.baseUri!, status.operationId ?? 'existing-direct-ap', status.directAp.ssid);
+        }
+        return;
+      }
+      await _verifyResumedTerminal(status);
+      if (isClosed || generation != _generation) return;
+      _trace('current_network_verified', fields: {'active_mode': mode.wireValue});
+      emit(
+        state.copyWith(
+          phase: NetworkProvisioningPhase.success,
+          activeOperationId: status.operationId,
+          operationState: status.operationState,
+          baseUri: status.baseUri,
+          confirmedMode: mode,
+          clearError: true,
+          canCancel: false,
+        ),
+      );
+    } catch (error) {
+      if (isClosed || generation != _generation) return;
+      _trace('current_network_verify_failed', error: error);
+      emit(
+        state.copyWith(
+          phase: NetworkProvisioningPhase.failure,
+          error: _safePresentationError(error),
+          canCancel: false,
+        ),
+      );
+    }
+  }
+
+  /// Returns to the form with the last confirmed target so only the password has
+  /// to be retyped. The credential itself was never kept.
+  void retryLastWifiTarget() {
+    final target = state.lastWifiTarget;
+    final capabilities = state.capabilities;
+    if (target == null || capabilities == null || networkOperationBusy) return;
+    final phase = capabilities.wifiManual
+        ? NetworkProvisioningPhase.enteringWifiManually
+        : capabilities.wifiScan
+        ? NetworkProvisioningPhase.choosingWifiNetwork
+        : null;
+    if (phase == null) return;
+    _generation++;
+    _clearScanAccumulator();
+    emit(
+      state.copyWith(
+        phase: phase,
+        clearError: true,
+        clearFailureOrigin: true,
+        clearOperation: true,
+        clearOperationState: true,
+        canCancel: false,
+      ),
+    );
+  }
+
+  bool get canRetryLastWifiTarget => state.lastWifiTarget != null && (state.capabilities?.wifiManual == true || state.capabilities?.wifiScan == true);
+
+  /// True when the box itself reported a reachable target network.
+  bool get canContinueOnCurrentNetwork =>
+      state.observedMode == ProvisioningNetworkMode.infrastructureSta &&
+      (state.observedSta?.ssid?.isNotEmpty ?? false) &&
+      !networkOperationBusy;
 
   Future<void> startDppProvisioning() async {
     final currentError = state.error;

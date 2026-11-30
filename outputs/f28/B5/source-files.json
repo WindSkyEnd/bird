@@ -1,0 +1,30 @@
+[
+  {
+    "file": "lib/bird_companion/features/jobs/data/import_analysis_service.dart",
+    "sha256": "ec2964ca34510bfc3d765516033b69a841cce8f51ffd90404362549d66eac8a0"
+  },
+  {
+    "file": "lib/bird_companion/features/jobs/presentation/job_center_cubit.dart",
+    "sha256": "07f8bd6e00a2e0c2397ceb918fb291e1d48c472fa131deb3f7c761175699890e"
+  },
+  {
+    "file": "lib/bird_companion/features/tasks/presentation/repository_task_experience_controller.dart",
+    "sha256": "40d3579c6285aa614befc59fb3867cc0b5c22da8a87c66acd782825c075b8580"
+  },
+  {
+    "file": "test/bird_companion/features/tasks/f28_b5_cancel_race_test.dart",
+    "sha256": "5ccf4235915608a71ce0c5e35b36a9634aabe6d8c15fb67e06356386c26fc2fd"
+  },
+  {
+    "file": "test/bird_companion/features/tasks/f25_b6_import_workflow_ui_test.dart",
+    "sha256": "ab429e49d248c0f1445e09441aeaa9b3ee379e84d02dab1bdab7c74f26d4def3"
+  },
+  {
+    "file": "test/bird_companion/features/tasks/import_analysis_http_test.dart",
+    "sha256": "3db69a49769877d7a15fcf48b08d38b23b1b4048e28c23478f9c236270b4492c"
+  },
+  {
+    "file": "test/bird_companion/features/tasks/import_analysis_service_test.dart",
+    "sha256": "449ab36ef6fdf8d1001b50417f25208d4d55b7f50bb00e4360e33eb44fdd5600"
+  }
+]

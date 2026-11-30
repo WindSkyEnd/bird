@@ -577,6 +577,45 @@ abstract final class UserMessageMapper {
           message: '盒子暂时没有完成 Wi-Fi 搜索，请稍后重试。',
           actionLabel: '重试',
         );
+      // Only an authentication rejection may blame the password. A missing or
+      // unreachable network, a weak signal and an unsupported security type are
+      // different results and stay distinguishable here.
+      case ProvisioningErrorCode.wifiPasswordInvalid:
+        return const UserMessage(
+          title: '密码不正确',
+          message: '盒子用这个密码加入失败。目标网络名称已保留，请重新输入密码后重试。',
+          actionLabel: '重新输入密码',
+        );
+      case ProvisioningErrorCode.wifiNotFound:
+        return const UserMessage(
+          title: '没有找到这个网络',
+          message: '盒子扫描不到该名称的网络。隐藏网络请勾选“隐藏网络”，信号弱时可靠近路由器后重试。',
+          actionLabel: '重试',
+        );
+      case ProvisioningErrorCode.wifiSecurityUnsupported:
+        return const UserMessage(
+          title: '安全类型不受支持',
+          message: '盒子固件不支持这个网络的安全类型，请选择其他网络或升级盒子。',
+          actionLabel: '选择其他网络',
+        );
+      case ProvisioningErrorCode.staConnectTimeout:
+        return const UserMessage(
+          title: '加入网络超时',
+          message: '盒子没有在限定时间内加入该网络。请确认目标在覆盖范围内后重试。',
+          actionLabel: '重试',
+        );
+      case ProvisioningErrorCode.staDhcpFailed:
+        return const UserMessage(
+          title: '没有获取到网络地址',
+          message: '盒子已连上网络，但没有拿到地址。请检查路由器的地址分配后重试。',
+          actionLabel: '重试',
+        );
+      case ProvisioningErrorCode.networkOperationBusy:
+        return const UserMessage(
+          title: '盒子正在处理其他网络操作',
+          message: '请等待当前网络操作结束后再试。',
+          actionLabel: '重试',
+        );
       case ProvisioningErrorCode.networkRecoveryFailed:
         return const UserMessage(
           title: '网络恢复失败',
