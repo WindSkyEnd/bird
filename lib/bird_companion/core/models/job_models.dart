@@ -91,12 +91,10 @@ class BirdJobStatus extends Equatable {
     this.errorMessage,
     this.version,
     this.smartFollowSessionId,
-    this.pendingReviewCount = 0,
+    this.pendingReviewCount,
     this.pendingCancellation = false,
   });
 
-  final int pendingReviewCount;
-  final bool pendingCancellation;
   final String id;
   final BirdJobType type;
   final BirdJobState state;
@@ -121,9 +119,21 @@ class BirdJobStatus extends Equatable {
   final String? errorMessage;
   final int? version;
 
+  /// 所属项目里还没有人工决定的文件数（后端 2026-11-27 回执 P4）。
+  ///
+  /// 字段缺失时保持 null：未知不能当成 0，否则任务页会显示「没有待确认」。
+  /// 它也不是低置信度照片数，高置信度但未人工审阅的文件同样计入。
+  final int? pendingReviewCount;
+
+  /// 盒子已接受取消、但结果尚未确认（P5）。当前通用 jobs 同步取消，正常
+  /// 不会出现 true；App 另有本机「取消结果待确认」状态，两者取并集展示。
+  final bool pendingCancellation;
+
   bool get isPhotoPreparation => type == BirdJobType.sync;
   bool get isTerminal => state == BirdJobState.completed || state == BirdJobState.failed || state == BirdJobState.cancelled;
-  bool get isFinishing => state == BirdJobState.running && progress >= 1;
+
+  /// 收尾：盒子的 `workflow_stage=finalizing`，兼容运行中进度已到 100%（P5）。
+  bool get isFinishing => state == BirdJobState.running && (workflowStage == 'finalizing' || progress >= 1);
   bool allowsControl(String action) => !isPhotoPreparation && availableActions.contains(action);
   bool get canPause => allowsControl('pause');
   bool get canResume => state != BirdJobState.cancelled && allowsControl('resume');
@@ -200,14 +210,14 @@ class BirdJobStatus extends Equatable {
       errorMessage: json['error_message']?.toString(),
       version: ProtocolValidation.optionalNonNegativeInt(json, 'version'),
       smartFollowSessionId: json['smart_follow_session_id']?.toString(),
-      pendingReviewCount: ProtocolValidation.nonNegativeInt(json, 'pending_review_count'),
+      pendingReviewCount: json['pending_review_count'] == null
+          ? null
+          : ProtocolValidation.nonNegativeInt(json, 'pending_review_count'),
       pendingCancellation: json['pending_cancellation'] == true,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'pending_review_count': pendingReviewCount,
-    'pending_cancellation': pendingCancellation,
     'job_id': id,
     'job_type': type.name,
     'job_state': state == BirdJobState.idle ? 'idle' : state.name,
@@ -231,6 +241,8 @@ class BirdJobStatus extends Equatable {
     if (errorMessage != null) 'error_message': errorMessage,
     if (version != null) 'version': version,
     if (smartFollowSessionId != null) 'smart_follow_session_id': smartFollowSessionId,
+    if (pendingReviewCount != null) 'pending_review_count': pendingReviewCount,
+    'pending_cancellation': pendingCancellation,
   };
 
   @override
@@ -260,6 +272,8 @@ class BirdJobStatus extends Equatable {
     errorCode,
     errorMessage,
     version,
+    pendingReviewCount,
+    pendingCancellation,
   ];
 }
 

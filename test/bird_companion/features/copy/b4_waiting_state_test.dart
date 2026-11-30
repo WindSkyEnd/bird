@@ -61,7 +61,7 @@ void main() {
     );
   });
 
-  testWidgets('v10-1 waiting_for_target 在详情显示等待而非终结，并提示插回原目标盘', (tester) async {
+  testWidgets('v10-1 waiting_for_target 在详情显示等待而非终结，并说明插回会自动继续', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 1600);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -71,8 +71,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('等待目标设备'), findsOneWidget);
-    expect(find.textContaining('等待原目标 U 盘'), findsOneWidget);
-    expect(find.textContaining('不会自动更换其他设备'), findsOneWidget);
+    expect(find.text('移动硬盘被拔出来了'), findsOneWidget);
+    expect(find.text('插回去会自动接着复制。'), findsOneWidget);
     // 不是终结态：不出现终态报告/完成文案。
     expect(find.text('复制完成'), findsNothing);
     expect(find.text('任务失败报告'), findsNothing);

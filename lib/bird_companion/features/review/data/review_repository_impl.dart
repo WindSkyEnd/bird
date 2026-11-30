@@ -807,7 +807,13 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
           if (acknowledged == null || acknowledged.version != photo.version) return photo;
           // Same-version server tags/keep state stay authoritative; only the
           // separately cached species projection is missing from group rows.
-          return PhotoSummary.fromJson({...photo.toJson(), 'user_species_id': acknowledged.userSpeciesId, 'user_species': acknowledged.userSpecies});
+          final human = (acknowledged.userSpecies?.trim().isNotEmpty ?? false) || (acknowledged.userSpeciesId?.trim().isNotEmpty ?? false);
+          return PhotoSummary.fromJson({
+            ...photo.toJson(),
+            'user_species_id': acknowledged.userSpeciesId,
+            'user_species': acknowledged.userSpecies,
+            if (human) 'species_source': 'human',
+          });
         })
         .toList(growable: false),
   );
@@ -901,6 +907,7 @@ class ReviewRepositoryImpl implements ReviewRepository, RemoteReviewConflictReso
       version: summary.version,
       userSpeciesId: summary.userSpeciesId,
       userSpecies: summary.userSpecies,
+      speciesSource: summary.speciesSource,
     );
   }
 }
@@ -933,6 +940,9 @@ Map<String, dynamic> mergeReviewDecisionIntoPhotoJson(
   // probabilities, verdicts, or confidence flags from a human decision.
   photo['user_species_id'] = decision.userSpeciesId;
   photo['user_species'] = decision.userSpecies?.trim();
+  // 后端 P6：来源跟着人工字段一起走。否则缓存里的照片决定后仍显示「AI 建议」。
+  final hasManualSpecies = (decision.userSpecies?.trim().isNotEmpty ?? false) || (decision.userSpeciesId?.trim().isNotEmpty ?? false);
+  photo['species_source'] = hasManualSpecies ? 'human' : (photo['recognition'] is Map ? 'ai' : 'none');
 
   return photo;
 }

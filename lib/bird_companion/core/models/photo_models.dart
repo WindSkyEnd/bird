@@ -277,6 +277,7 @@ class PhotoSummary extends Equatable {
     this.version,
     this.userSpeciesId,
     this.userSpecies,
+    this.speciesSource,
   });
 
   final String id;
@@ -295,7 +296,18 @@ class PhotoSummary extends Equatable {
   final List<String> userTags;
   final int? version;
   final String? userSpeciesId, userSpecies;
-  bool get hasManualSpecies => userSpecies?.trim().isNotEmpty == true;
+
+  /// 鸟种来源：`human` / `ai` / `none`（后端 2026-11-27 回执 P6）。
+  ///
+  /// 旧服务的文件摘要没有这个字段；那时只能按人工字段是否非空推断。
+  /// 用户只输入自由文本鸟名时人工 ID 可能为空，所以两个字段都要看。
+  final String? speciesSource;
+
+  bool get hasManualSpecies => switch (speciesSource) {
+    'human' => true,
+    'ai' || 'none' => false,
+    _ => userSpecies?.trim().isNotEmpty == true || userSpeciesId?.trim().isNotEmpty == true,
+  };
   String? get displaySpecies => hasManualSpecies ? userSpecies : recognition?.candidates.firstOrNull?.name;
 
   bool get hasCompletedRecognition => analysisState == AnalysisState.completed || analysisState == AnalysisState.lowConfidence;
@@ -337,6 +349,7 @@ class PhotoSummary extends Equatable {
     version: ProtocolValidation.optionalNonNegativeInt(json, 'version'),
     userSpeciesId: json.stringOrNull('user_species_id'),
     userSpecies: json.stringOrNull('user_species'),
+    speciesSource: json.stringOrNull('species_source'),
   );
 
   Map<String, dynamic> toJson() => {
@@ -358,6 +371,7 @@ class PhotoSummary extends Equatable {
     if (version != null) 'version': version,
     if (userSpeciesId != null) 'user_species_id': userSpeciesId,
     if (userSpecies != null) 'user_species': userSpecies,
+    if (speciesSource != null) 'species_source': speciesSource,
   };
 
   /// Returns a local view of this photo after a review decision is saved.
@@ -383,6 +397,7 @@ class PhotoSummary extends Equatable {
     version: version,
     userSpeciesId: userSpeciesId,
     userSpecies: userSpecies,
+    speciesSource: speciesSource,
   );
 
   @override
@@ -405,6 +420,7 @@ class PhotoSummary extends Equatable {
     version,
     userSpeciesId,
     userSpecies,
+    speciesSource,
   ];
 }
 

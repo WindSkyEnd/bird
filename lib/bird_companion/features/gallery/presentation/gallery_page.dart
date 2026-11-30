@@ -1382,7 +1382,7 @@ class _QuickFilters extends StatelessWidget {
       ('待确认', 'needs_review', pendingCount, AppColors.pending, Icons.circle),
       ('已跳过', 'filtered', filteredCount, null, null),
       ('已保留', 'keep', keepCount, AppColors.brand, Icons.circle),
-      ('已弃选', 'discard', discardCount, AppColors.danger, Icons.circle),
+      ('不用', 'discard', discardCount, AppColors.danger, Icons.circle),
       ('精选', 'featured', null, AppColors.amber, Icons.star_rounded),
     ];
     final selected = query.recommendedOnly ? '__ai__' : query.recognitionState ?? (query.analysisState == 'skipped' ? 'filtered' : query.keepState);
@@ -1696,14 +1696,14 @@ Future<void> _requestBatchAction(
         context: context,
         builder: (dialogContext) => AlertDialog(
           icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
-          title: Text('确认弃选 ${ids.length} 张照片？'),
-          content: const Text('照片不会立即从存储卡删除，但会被标记为弃选，并影响后续复制和导出范围。'),
+          title: Text('确认不用这 ${ids.length} 张照片？'),
+          content: const Text('照片不会立即从存储卡删除，但会被标记为不用，并影响后续复制和导出范围。'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('取消')),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
               style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-              child: const Text('确认弃选'),
+              child: const Text('确认不用'),
             ),
           ],
         ),

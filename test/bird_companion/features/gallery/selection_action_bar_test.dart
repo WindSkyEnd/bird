@@ -39,7 +39,7 @@ void main() {
 
     final barRect = tester.getRect(find.byType(SelectionActionBar));
     // 抽屉高度随内容适配：常规字体下所有操作按钮完整落在抽屉视口内。
-    for (final label in const ['确认保留', '确认弃选', '添加标签', '复制所选', '更多操作']) {
+    for (final label in const ['确认保留', '确认不用', '添加标签', '复制所选', '更多操作']) {
       final labelRect = tester.getRect(find.text(label));
       expect(
         labelRect.bottom <= barRect.bottom && labelRect.top >= barRect.top,
@@ -57,7 +57,7 @@ void main() {
     await pumpBar(tester, textScaler: const TextScaler.linear(1.6));
 
     // 大字体下超出自适应高度时允许滚动兜底，全部按钮可达。
-    for (final label in const ['确认保留', '确认弃选', '添加标签', '复制所选', '更多操作']) {
+    for (final label in const ['确认保留', '确认不用', '添加标签', '复制所选', '更多操作']) {
       await tester.ensureVisible(find.text(label));
       expect(find.text(label), findsOneWidget, reason: '大字体下 $label 应滚动可达');
     }

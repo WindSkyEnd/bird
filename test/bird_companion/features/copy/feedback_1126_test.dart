@@ -73,28 +73,50 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  for (final count in <int?>[1, null]) {
-    testWidgets('copy requires explicit confirmation when count is $count', (tester) async {
-      final repo = FakeCopyEnvironment()..pendingReviewCount = count;
-      final cubit = CopyConfigCubit(repo, batchId: 'batch', scope: CopyScope.batchAllAssets, pollInterval: Duration.zero);
-      addTearDown(cubit.close);
-      await cubit.initialize();
-      cubit.selectTarget('target');
-      cubit.setConflictStrategy(ConflictStrategy.skip);
-      await cubit.fetchPreview();
-      await tester.pumpWidget(MaterialApp(home: BlocProvider.value(value: cubit, child: const CopyConfigFlow(batchId: 'batch'))));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('copy-content-next')));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('开始复制'));
-      await tester.tap(find.text('开始复制'));
-      await tester.pumpAndSettle();
-      expect(find.text(count == null ? '待确认数量暂不可用' : '其中 1 个文件还没确认'), findsOneWidget);
-      expect(repo.createCalls, 0);
-      await tester.tap(find.text('仍然复制当前范围'));
-      await tester.pumpAndSettle();
-      expect(repo.createCalls, 1, reason: 'block=${cubit.state.submissionBlockReason}; notice=${cubit.state.planNotice}; active=${cubit.state.pageActive}; error=${cubit.state.error}');
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-  }
+  // 合并后采用 11-27 P1 的弹窗流程（由 cubit 的 pendingReviewPrompt 驱动）：
+  // 数量已知且大于 0 时先核对；字段缺失按未知处理，不拦复制（11-27 的明确决定，
+  // 见 p1_pending_review_confirmation_test.dart 的「字段缺失」用例）。
+  testWidgets('copy requires explicit confirmation when the pending count is known', (tester) async {
+    final repo = FakeCopyEnvironment()..pendingReviewCount = 1;
+    final cubit = CopyConfigCubit(repo, batchId: 'batch', scope: CopyScope.batchAllAssets, pollInterval: Duration.zero);
+    addTearDown(cubit.close);
+    await cubit.initialize();
+    cubit.selectTarget('target');
+    cubit.setConflictStrategy(ConflictStrategy.skip);
+    await cubit.fetchPreview();
+    await tester.pumpWidget(MaterialApp(home: BlocProvider.value(value: cubit, child: const CopyConfigFlow(batchId: 'batch'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('copy-content-next')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('开始复制'));
+    await tester.tap(find.text('开始复制'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('copy-pending-review-prompt')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('copy-pending-review-prompt')), matching: find.text('1 个文件还没定')), findsOneWidget);
+    expect(repo.createCalls, 0);
+    await tester.tap(find.byKey(const Key('copy-pending-review-keep-copying')));
+    await tester.pumpAndSettle();
+    expect(repo.createCalls, 1, reason: 'block=${cubit.state.submissionBlockReason}; notice=${cubit.state.planNotice}; active=${cubit.state.pageActive}; error=${cubit.state.error}');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('copy does not block when the pending count is unknown', (tester) async {
+    final repo = FakeCopyEnvironment()..pendingReviewCount = null;
+    final cubit = CopyConfigCubit(repo, batchId: 'batch', scope: CopyScope.batchAllAssets, pollInterval: Duration.zero);
+    addTearDown(cubit.close);
+    await cubit.initialize();
+    cubit.selectTarget('target');
+    cubit.setConflictStrategy(ConflictStrategy.skip);
+    await cubit.fetchPreview();
+    await tester.pumpWidget(MaterialApp(home: BlocProvider.value(value: cubit, child: const CopyConfigFlow(batchId: 'batch'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('copy-content-next')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('开始复制'));
+    await tester.tap(find.text('开始复制'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('copy-pending-review-prompt')), findsNothing);
+    expect(repo.createCalls, 1, reason: 'block=${cubit.state.submissionBlockReason}; notice=${cubit.state.planNotice}; active=${cubit.state.pageActive}; error=${cubit.state.error}');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

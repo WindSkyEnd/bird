@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:aves/bird_companion/app/app_dependencies.dart';
 import 'package:aves/bird_companion/app/app_router.dart';
 import 'package:aves/bird_companion/app/bird_route_args.dart';
@@ -245,46 +247,7 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
   bool _following = false;
   CopyConfigCubit? _cubit;
   bool _inspectingPreview = false;
-
-  bool _confirmingReview = false;
-
-  Future<void> _confirmReviewBeforeCopy(BuildContext flowContext, CopyConfigState state) async {
-    if (_confirmingReview || state.submitting) return;
-    final cubit = flowContext.read<CopyConfigCubit>();
-    final count = state.preview?.pendingReviewCount;
-    if (count == 0) {
-      await cubit.submit();
-      return;
-    }
-    _confirmingReview = true;
-    try {
-      final copy = await showDialog<bool>(
-        context: flowContext,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(count == null ? '待确认数量暂不可用' : '其中 $count 个文件还没确认'),
-          content: Text(count == null
-              ? '当前盒子未提供待确认数量，请先核对照片。继续会复制当前范围内的全部文件。'
-              : 'AI 建议不等于人工确认。继续会复制当前范围内的全部文件；若启用审阅信息导出，建议先核对鸟种。'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('先去确认')),
-            TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('仍然复制当前范围')),
-          ],
-        ),
-      );
-      if (!mounted || !flowContext.mounted || cubit.isClosed) return;
-      if (copy == true) {
-        _syncVisibility();
-        await cubit.submit();
-      } else if (copy == false && widget.batchId != null) {
-        _confirmingReview = false;
-        await Navigator.of(flowContext).pushNamed(BirdRoutes.gallery, arguments: GalleryArgs(widget.batchId!, initialQuery: const PhotoQuery(keepState: 'pending'), restoreSavedView: false));
-        if (!cubit.isClosed) await cubit.fetchPreview();
-      }
-    } finally {
-      _confirmingReview = false;
-      if (mounted) _syncVisibility();
-    }
-  }
+  bool _pendingReviewDialogOpen = false;
 
   @override
   void initState() {
@@ -302,7 +265,10 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
   /// 只反映“页面是否被其他路由遮挡/是否处于跟随模式”。App 前后台由
   /// [CopyConfigCubit.setAppLifecycleActive] 单独处理，不能在这里把
   /// inactive/paused 当成路由压栈而失效预检（v10 问题 3）。
-  void _syncVisibility() => _cubit?.setPageActive(!_following && (_confirmingReview || _inspectingPreview || (ModalRoute.of(context)?.isCurrent ?? true)));
+  ///
+  /// 核对弹窗和预检明细一样，是盖在本页上的临时层：弹窗期间预检必须保持
+  /// 有效，否则「仍然复制」回来已经没有预检可提交。
+  void _syncVisibility() => _cubit?.setPageActive(!_following && (_inspectingPreview || _pendingReviewDialogOpen || (ModalRoute.of(context)?.isCurrent ?? true)));
 
   void _selectMode(bool follow) {
     if (_following == follow) return;
@@ -327,8 +293,16 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) => BlocConsumer<CopyConfigCubit, CopyConfigState>(
-    listenWhen: (before, after) => before.submitted != after.submitted || before.createdJob?.copyJobId != after.createdJob?.copyJobId,
+    listenWhen: (before, after) =>
+        before.submitted != after.submitted ||
+        before.createdJob?.copyJobId != after.createdJob?.copyJobId ||
+        before.pendingReviewPrompt != after.pendingReviewPrompt,
     listener: (context, state) {
+      final prompt = state.pendingReviewPrompt;
+      if (prompt != null) {
+        unawaited(_showPendingReviewPrompt(prompt));
+        return;
+      }
       if (!state.submitted || state.createdJob == null) return;
       final submitted = widget.onSubmitted;
       if (submitted != null) {
@@ -396,7 +370,7 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
               lowBatteryPercent: widget.lowBatteryPercent,
               onBack: state.loadingPreview || state.submitting ? null : () => setState(() => _step = _CopyFlowStep.content),
               onRefreshPreview: state.submitting ? null : () => context.read<CopyConfigCubit>().fetchPreview(),
-              onSubmit: () => _confirmReviewBeforeCopy(context, state),
+              onSubmit: context.read<CopyConfigCubit>().submit,
               onInspectChanged: (inspecting) {
                 _inspectingPreview = inspecting;
                 if (mounted) _syncVisibility();
@@ -426,6 +400,75 @@ class _CopyConfigFlowState extends State<CopyConfigFlow> with WidgetsBindingObse
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已保存为默认复制策略')),
     );
+  }
+
+  /// P1：二次预检发现还有文件没人工确认时，先核对再创建任务。
+  ///
+  /// 「仍然复制当前范围」= 记下这次数量继续；「先去确认」= 进本批次未标记
+  /// 相册，回来后重新预检，不自动开始复制。
+  Future<void> _showPendingReviewPrompt(CopyPendingReviewPrompt prompt) async {
+    if (_pendingReviewDialogOpen || !mounted) return;
+    _pendingReviewDialogOpen = true;
+    _syncVisibility();
+    // 没有批次号就没有「未标记」相册可去，这时只保留「仍然复制」一条路。
+    final canReview = widget.batchId?.trim().isNotEmpty == true;
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('copy-pending-review-prompt'),
+        title: Text('${prompt.count} 个文件还没定'),
+        content: Text(canReview ? '这些文件还没人工确认。现在复制会把它们一起带上，复制后仍可以在相册里补确认。' : '这些文件还没人工确认。现在复制会把它们一起带上。'),
+        actions: [
+          if (canReview)
+            TextButton(
+              key: const Key('copy-pending-review-keep-copying'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('仍然复制当前范围'),
+            )
+          else
+            FilledButton(
+              key: const Key('copy-pending-review-keep-copying'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('仍然复制当前范围'),
+            ),
+          if (canReview)
+            FilledButton(
+              key: const Key('copy-pending-review-go-review'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('先去确认'),
+            ),
+        ],
+      ),
+    );
+    _pendingReviewDialogOpen = false;
+    if (!mounted) return;
+    _syncVisibility();
+    if (choice == true) {
+      context.read<CopyConfigCubit>().keepPendingReviewAndContinue();
+      return;
+    }
+    context.read<CopyConfigCubit>().dismissPendingReviewPrompt();
+    if (choice == false) await _openPendingReviewGallery();
+  }
+
+  Future<void> _openPendingReviewGallery() async {
+    final batchId = widget.batchId?.trim();
+    if (batchId == null || batchId.isEmpty) return;
+    // 相册盖在本页上时暂停预检刷新，回来再同步页面可见性。
+    _inspectingPreview = true;
+    _syncVisibility();
+    await Navigator.of(context).pushNamed(
+      BirdRoutes.gallery,
+      arguments: GalleryArgs(
+        batchId,
+        initialQuery: const PhotoQuery(keepState: 'pending'),
+        restoreSavedView: false,
+      ),
+    );
+    _inspectingPreview = false;
+    if (!mounted) return;
+    _syncVisibility();
+    unawaited(context.read<CopyConfigCubit>().fetchPreview());
   }
 }
 
@@ -545,7 +588,7 @@ class CopyContentStep extends StatelessWidget {
         if ((state.selectionDiscardedCount ?? 0) > 0) ...[
           const SizedBox(height: 8),
           Text(
-            '其中 ${state.selectionDiscardedCount} 张为已弃选照片，复制不会改变其审阅状态。',
+            '其中 ${state.selectionDiscardedCount} 张已标记为不用，复制不会改变其审阅状态。',
             style: const TextStyle(color: AppColors.pending, fontSize: 12.5, height: 1.4),
           ),
         ],
@@ -835,6 +878,8 @@ class CopyFinalConfirmationStep extends StatelessWidget {
                   _SummaryRow(icon: Icons.sd_card_outlined, label: '源设备', value: preview.source.presentationName),
                   _SummaryRow(icon: Icons.save_alt_rounded, label: '目标设备', value: preview.target.presentationName),
                   _SummaryRow(icon: Icons.photo_outlined, label: '照片数', value: '${_formatCount(preview.logicalPhotoCount)} 张逻辑照片 · ${_formatCount(preview.plannedFileCount)} 个将复制文件'),
+                  if (!state.fullBackup)
+                    _SummaryRow(icon: Icons.rate_review_outlined, label: '待确认', value: _pendingReviewLabel(preview.pendingReviewCount)),
                   _SummaryRow(icon: Icons.list_alt, label: '计划核对', value: state.planIntegrity?.verified == true ? state.planIntegrity!.summary : state.planIntegrity?.message ?? '正在核对预检…'),
                   if (state.loadingPreview) const LinearProgressIndicator(),
                   if (state.fullBackup) ...[
@@ -1397,3 +1442,12 @@ String _formatCount(int value) => value.toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),
   (match) => '${match[1]},',
 );
+
+/// 待确认数量的口径是「个文件」（后端 P1），不是张数。
+///
+/// 字段缺失时只能说「暂不可用」，不能显示成 0——那会让人以为没有待确认。
+String _pendingReviewLabel(int? count) {
+  if (count == null) return '待确认数量暂不可用';
+  if (count == 0) return '没有待确认';
+  return '${_formatCount(count)} 个文件还没定';
+}

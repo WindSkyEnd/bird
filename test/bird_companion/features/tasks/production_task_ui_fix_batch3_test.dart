@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('batch 3 responsive task home', () {
-    testWidgets('compact enlarged layout stacks summary and next actions', (
+    testWidgets('compact enlarged layout uses one column and keeps actions tappable', (
       tester,
     ) async {
       await _setViewport(tester, const Size(320, 568));
@@ -26,26 +26,19 @@ void main() {
         ),
       );
 
-      final titleRect = tester.getRect(
-        find.byKey(const Key('task-current-title')),
-      );
-      final statusRect = tester.getRect(
-        find.byKey(const Key('task-current-status')),
-      );
-      expect(statusRect.top, greaterThan(titleRect.bottom));
+      // 大字版把状态胶囊放在标题同一行；两处仍需同时可见。
+      expect(find.byKey(const Key('task-current-title')), findsOneWidget);
+      expect(find.byKey(const Key('task-current-status')), findsOneWidget);
 
-      final importAction = find.byKey(
-        const Key('task-action-importIndex'),
-      );
-      final analysisAction = find.byKey(
-        const Key('task-action-aiAnalysis'),
-      );
+      final importAction = find.byKey(const Key('task-action-importIndex'));
+      final analysisAction = find.byKey(const Key('task-action-aiAnalysis'));
       await tester.scrollUntilVisible(
         importAction,
         260,
         scrollable: _pageScrollable(),
       );
-      expect(tester.getSize(importAction).width, closeTo(272, 1));
+      // 320 宽减去两侧 18 的边距，单列铺满。
+      expect(tester.getSize(importAction).width, closeTo(284, 1));
       expect(
         tester.getTopLeft(analysisAction).dy,
         greaterThan(tester.getBottomLeft(importAction).dy),
@@ -58,7 +51,7 @@ void main() {
       expect(sdCardOpenCount, 1);
     });
 
-    testWidgets('regular phone width preserves the two-column action grid', (
+    testWidgets('regular phone width keeps the two-column action grid', (
       tester,
     ) async {
       await _setViewport(tester, const Size(390, 700));
@@ -102,29 +95,18 @@ void main() {
         ),
       );
 
-      final attentionFilter = find.byKey(
-        const Key('task-group-attention'),
-      );
-      await tester.scrollUntilVisible(
-        attentionFilter,
-        260,
-        scrollable: _pageScrollable(),
-      );
-      await tester.tap(attentionFilter);
-      await tester.pump();
-
-      final failedTask = find.byKey(
-        const Key('task-record-demo-copy-failed'),
-      );
+      // 失败任务出现在「需要你处理」里，不再依赖三档筛选。
+      final failedTask = find.byKey(const Key('task-need-demo-copy-failed'));
       await tester.scrollUntilVisible(
         failedTask,
         260,
         scrollable: _pageScrollable(),
       );
       expect(tester.takeException(), isNull);
-      // 1.5x 下最后一项可能只露出一部分；点击其可见区域而非中心点。
-      final visibleTap = tester.getTopLeft(failedTask) + const Offset(30, 20);
-      await tester.tapAt(visibleTap);
+      await tester.ensureVisible(failedTask);
+      await tester.pumpAndSettle();
+      await tester.tap(failedTask);
+      await tester.pumpAndSettle();
 
       expect(openedTaskId, 'demo-copy-failed');
     });

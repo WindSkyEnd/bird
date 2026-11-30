@@ -162,7 +162,7 @@ void main() {
     expect(preparation.photoPreparation, isTrue);
   });
 
-  testWidgets('offline progress keeps exact update time and missing ETA without saying zero minutes', (tester) async {
+  testWidgets('offline progress says how long ago and never to the second', (tester) async {
     _large(tester);
     final task = JobStatusViewAdapter.toTaskSummary(_job(progress: .4))!;
     expect(task.remainingMinutes, isNull);
@@ -176,12 +176,25 @@ void main() {
       ),
     );
     expect(find.text('剩余时间暂不可用'), findsOneWidget);
-    expect(find.textContaining('上次进度快照'), findsOneWidget);
-    final local = task.updatedAt!.toLocal();
-    expect(find.textContaining('${local.hour.toString().padLeft(2, '0')}:02:03'), findsOneWidget);
+    expect(find.textContaining('盒子可能还在跑'), findsOneWidget);
+    // 秒级时间戳不该出现在界面上（`07` 规范 §5-2）。
+    expect(find.textContaining(':02:03'), findsNothing);
     expect(find.text('预计剩余 0 分钟'), findsNothing);
     expect(controller.taskById(task.id).progressPercent, 40);
     expect(task.copyWith(state: TaskRunState.paused).updatedAt, task.updatedAt);
+  });
+
+  test('relative time only says minutes; offline wording admits the box may still be running', () {
+    final now = DateTime(2026, 11, 26, 10, 30, 45);
+    expect(taskRelativeTime(now.subtract(const Duration(seconds: 20)), now: now), '刚刚');
+    expect(taskRelativeTime(now.subtract(const Duration(minutes: 3, seconds: 40)), now: now), '3 分钟前');
+    expect(taskRelativeTime(now.subtract(const Duration(hours: 5)), now: now), '5 小时前');
+    expect(taskRelativeTime(now.subtract(const Duration(days: 2)), now: now), '2 天前');
+
+    final task = JobStatusViewAdapter.toTaskSummary(_job(progress: .4))!;
+    final threeMinutesLater = task.updatedAt!.add(const Duration(minutes: 3));
+    expect(task.freshnessFor(TaskConnectionState.disconnected, now: threeMinutesLater), '这是 3 分钟前的进度，盒子可能还在跑');
+    expect(task.freshnessFor(TaskConnectionState.connected, now: threeMinutesLater), '3 分钟前更新');
   });
 
   test('missing update time stays unknown; explicit zero ETA is distinct from absent ETA', () {

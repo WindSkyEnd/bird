@@ -47,10 +47,14 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const Key('task-home-page')), findsOneWidget);
-    expect(find.text('当前任务'), findsOneWidget);
-    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -500));
-    await tester.pumpAndSettle();
-    expect(find.text('任务列表'), findsOneWidget);
+    // 新设计的首页按状态分段（正在运行 / 需要你处理 / 开始新的 / 以前的任务）；
+    // 当前任务此时是 paused，落在“需要你处理”。
+    expect(find.text('需要你处理'), findsWidgets);
+    for (var i = 0; i < 6 && find.text('以前的任务').evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -500));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('以前的任务'), findsOneWidget);
     expect(controller.currentTask.state.name, 'paused');
   });
 
@@ -64,8 +68,13 @@ void main() {
       ),
     );
 
-    final copyAction = find.descendant(of: find.byType(GridView), matching: find.text('复制照片'));
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -260));
+    final copyAction = find.byKey(const Key('task-action-copy'));
+    await tester.scrollUntilVisible(
+      copyAction,
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(copyAction);
     await tester.pumpAndSettle();
     await tester.tap(copyAction);
     await tester.pumpAndSettle();
@@ -97,11 +106,10 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byKey(const Key('task-executable-actions-button')));
+    final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-    );
+    await tester.tap(importTile);
     await tester.pumpAndSettle();
     expect(find.text('已检测到存储卡'), findsOneWidget);
 
@@ -128,11 +136,10 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const Key('task-executable-actions-button')));
+    final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-    );
+    await tester.tap(importTile);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('开始建立批次'));
     await tester.tap(find.text('开始建立批次'));
@@ -228,7 +235,8 @@ void main() {
     expect(find.byKey(const Key('task-home-page')), findsOneWidget);
     expect(controller.currentTask.type, TaskType.copy);
     expect(controller.currentTask.state, TaskRunState.completed);
-    expect(find.text('2,012 / 2,012 张'), findsOneWidget);
+    // 完成的任务从「正在运行」移入「以前的任务」，用历史行核对进度。
+    expect(find.textContaining('处理 2,012/2,012'), findsOneWidget);
     expect(find.text('演示审阅'), findsNothing);
     expect(find.text('确认复制'), findsNothing);
     expect(find.text('照片复制完成'), findsNothing);
@@ -427,7 +435,7 @@ void main() {
 
     expect(find.byKey(const Key('task-progress-emphasis')), findsOneWidget);
     expect(find.byKey(const Key('task-timeline-connector')), findsNWidgets(3));
-    expect(find.byKey(const Key('task-detail-info-icon')), findsNWidgets(4));
+    expect(find.byKey(const Key('task-detail-info-icon')), findsNWidgets(2));
     await tester.ensureVisible(find.text('取消任务'));
     await tester.pumpAndSettle();
     expect(find.text('取消任务').hitTestable(), findsOneWidget);
@@ -484,7 +492,9 @@ void main() {
     expect(find.text('导入/索引'), findsOneWidget);
     expect(find.text('崇明东滩 7月16日'), findsOneWidget);
     expect(find.text('DSC_2384.ARW'), findsOneWidget);
-    expect(find.text('42 MB/s'), findsOneWidget);
+    // 处理速度不再进界面（对用户没有意义，见 05 文件 §2-4）。
+    expect(find.text('42 MB/s'), findsNothing);
+    expect(find.text('处理速度'), findsNothing);
     expect(find.text('AI 照片分析'), findsNothing);
   });
 
@@ -614,11 +624,10 @@ Future<void> _pumpShellToReview(WidgetTester tester, TaskExperienceController co
       home: BirdDemoShell(taskController: controller),
     ),
   );
-  await tester.tap(find.byKey(const Key('task-executable-actions-button')));
-  await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(of: find.byType(BottomSheet), matching: find.text('导入/索引')),
-  );
+  final importTile = find.byKey(const Key('task-action-importIndex'));
+    await tester.ensureVisible(importTile);
+    await tester.pumpAndSettle();
+    await tester.tap(importTile);
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('开始建立批次'));
   await tester.tap(find.text('开始建立批次'));

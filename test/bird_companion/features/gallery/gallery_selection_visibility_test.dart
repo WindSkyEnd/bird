@@ -66,7 +66,7 @@ void main() {
     await tester.tap(discarded);
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(discarded).selected, true);
-    expect(find.text('照片状态：已弃选'), findsWidgets);
+    expect(find.text('照片状态：不用'), findsWidgets);
     expect(find.byKey(const ValueKey('photo-0')), findsNothing);
     expect(find.text('手机缓存中没有符合当前条件的照片'), findsOneWidget);
     expect(find.text('手机缓存内统计'), findsOneWidget);

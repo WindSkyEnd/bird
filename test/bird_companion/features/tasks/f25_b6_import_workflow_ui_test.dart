@@ -37,8 +37,10 @@ void main() {
     expect(deps.importAnalysisService.owns('project-1'), isTrue);
     expect(controller(tester).jobs, hasLength(2));
     expect(controller(tester).currentTaskOrNull!.id, 'import-project-1');
-    expect(find.textContaining('AI 识别 · 等待导入完成'), findsOneWidget);
-    expect(find.textContaining('导入与索引 · 进行中'), findsOneWidget);
+    // 新设计把两个 job 的对照进度放在任务详情（TaskDetailPage 的
+    // ImportAnalysisProgress）；首页当前任务卡只保留状态文案。这里核验首页不再
+    // 出现 0/0 之类的空计数，详情页对照由 nov28_import_progress_test 覆盖。
+    expect(find.textContaining('等待导入完成'), findsWidgets);
     expect(find.text('0 / 0 张'), findsNothing);
     deps.jobRepository.backend.current['project-1'] = fixture.result('project-1', version: 2, state: BirdJobState.running, dispatch: 'dispatched');
     deps.eventClient.send(deps.jobRepository.backend.current['project-1']!.importJob);

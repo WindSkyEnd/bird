@@ -21,6 +21,7 @@ class TaskDetailPage extends StatelessWidget {
     this.onExportLog,
     this.allowDemoCompletion = false,
     this.incrementalPanel,
+    this.onReconnect,
   });
 
   final TaskExperienceController controller;
@@ -31,6 +32,7 @@ class TaskDetailPage extends StatelessWidget {
   final Future<String> Function(String taskId)? onExportLog;
   final bool allowDemoCompletion;
   final Widget? incrementalPanel;
+  final VoidCallback? onReconnect;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -74,7 +76,7 @@ class TaskDetailPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (controller.connectionState == TaskConnectionState.disconnected) ...[
-              const TaskDisconnectedNotice(),
+              TaskDisconnectedNotice(onReconnect: onReconnect),
               const SizedBox(height: 12),
             ] else if (controller.connectionState == TaskConnectionState.reconnecting) ...[
               _reconnectingNotice(),
@@ -138,8 +140,11 @@ class TaskDetailPage extends StatelessWidget {
             else if (task.waitingForImport)
               const Text('等待导入完成', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
             else if (task.isFinishing)
-              const Text('等待盒子确认完成', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
-            else ...[
+              // 数字到顶但任务没结束：给一句话，别让人盯着 100% 猜（07 规范 ②）。
+              Text(
+                '${_count(task.processed)} 张都做完了，等盒子核对一遍',
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+              )            else ...[
               RichText(
                 key: const Key('task-progress-emphasis'),
                 text: TextSpan(
@@ -244,33 +249,66 @@ class TaskDetailPage extends StatelessWidget {
     return (index: index, known: known);
   }
 
-  Widget _details(TaskSummary task) => TaskSurface(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-    child: Column(
-      children: [
-        _line(Icons.folder_outlined, '来源批次', task.sourceBatch ?? '等待盒子返回'),
-        _line(Icons.insert_drive_file_outlined, '当前文件', task.currentFile ?? '等待处理'),
-        _line(Icons.speed_rounded, '处理速度', task.speed ?? '--'),
-        _line(Icons.gpp_maybe_outlined, '失败数量', '${task.failedCount ?? 0}', divider: false),
-      ],
-    ),
-  );
+  Widget _details(TaskSummary task) {
+    // 一屏字段越少越好（05 文件 §2-4）：来源批次常驻，正在跑时补当前文件，
+    // 处理速度不进界面（对用户没有意义），失败数量只在真失败时出现。
+    final failed = task.failedCount ?? 0;
+    final currentFile = task.currentFile?.trim();
+    final rows = <(IconData, String, String)>[
+      (Icons.folder_outlined, '来源批次', task.sourceBatch ?? '等待盒子返回'),
+      if (task.state != TaskRunState.completed && task.state != TaskRunState.cancelled && currentFile != null && currentFile.isNotEmpty) (Icons.insert_drive_file_outlined, '当前文件', currentFile),
+      if (failed > 0) (Icons.gpp_maybe_outlined, '失败数量', '$failed'),
+    ];
+    return TaskSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      child: Column(
+        children: [
+          for (final (index, row) in rows.indexed) _line(row.$1, row.$2, row.$3, divider: index != rows.length - 1),
+        ],
+      ),
+    );
+  }
 
-  Widget _failureNotice(TaskSummary task) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: AppColors.amberLight, borderRadius: BorderRadius.circular(10)),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(task.failureReason!, style: const TextStyle(color: AppColors.ink, height: 1.4)),
-        ),
-      ],
-    ),
-  );
+  /// 错误三段式（07 规范 §2）：哪里错 → 为什么 → 已经做完的还在。
+  ///
+  /// "怎么办"由下面的任务操作区回答，不在这里再放一个按钮。
+  Widget _failureNotice(TaskSummary task) {
+    final failed = task.failedCount ?? 0;
+    final done = task.processed - failed;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.amberLight, borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: AppColors.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  failed > 0 ? '有 $failed 张没成功' : '这次没能全部完成',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.ink, height: 1.35),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(task.failureReason!, style: const TextStyle(color: AppColors.ink, height: 1.45)),
+          if (done > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '已经做完的 $done 张没丢。',
+              key: const Key('task-failure-safe'),
+              style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700, height: 1.45),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _reconnectingNotice() => Container(
     width: double.infinity,
@@ -525,7 +563,7 @@ class TaskDetailPage extends StatelessWidget {
   }
 
   String _stateLabel(TaskSummary task) => task.pendingCancellation
-      ? '取消待确认'
+      ? '正在停止'
       : task.waitingForImport
       ? '等待导入完成'
       : task.isFinishing

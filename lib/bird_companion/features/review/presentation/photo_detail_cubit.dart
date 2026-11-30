@@ -356,9 +356,17 @@ class PhotoDetailCubit extends Cubit<PhotoDetailState> {
       version: remoteDecision?.version ?? decision.version,
     );
     final photo = detail.photo;
+    final hasManualSpecies = decision.userSpecies?.trim().isNotEmpty == true || decision.userSpeciesId?.trim().isNotEmpty == true;
     return ReviewDetail(
       photo: PhotoDetail(
-        summary: PhotoSummary.fromJson({...photo.summary.toJson(), 'keep_state': decision.keepState.wireValue, 'user_species_id': decision.userSpeciesId, 'user_species': decision.userSpecies}),
+        summary: PhotoSummary.fromJson({
+          ...photo.summary.toJson(),
+          'keep_state': decision.keepState.wireValue,
+          'user_species_id': decision.userSpeciesId,
+          'user_species': decision.userSpecies,
+          // 保存后立刻按新决定标来源，否则本页还会显示「AI 建议」和把握档。
+          'species_source': hasManualSpecies ? 'human' : (photo.summary.recognition == null ? 'none' : 'ai'),
+        }),
         subjects: photo.subjects,
         tags: photo.tags,
         exif: photo.exif,

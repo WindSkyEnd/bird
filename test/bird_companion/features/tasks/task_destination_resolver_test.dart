@@ -118,6 +118,8 @@ void main() {
     expect(subtitleText, contains('完成于 9月8日 14:05'));
     expect(subtitleText, contains('处理 20/24 张'));
 
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     await tester.tap(row);
     expect(openedTaskId, 'task-1');
   });

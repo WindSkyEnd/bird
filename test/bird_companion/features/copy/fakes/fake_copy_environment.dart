@@ -32,10 +32,12 @@ class FakeCopyEnvironment with SyntheticCopyPlan implements CopyRepository {
   @override
   int get syntheticBytes => 100;
   List<StorageDeviceSummary> storage = [b3Device('source', source: true, target: false), b3Device('target'), b3Device('other-target')];
-  int? pendingReviewCount = 0;
   String sourceId = 'source', bindingToken = 'binding-1';
   bool verifiedReadOnly = true;
   Duration previewLifetime = const Duration(minutes: 10);
+
+  /// 后端 P1 的 `pending_review_count`；null 表示旧服务没有该字段。
+  int? pendingReviewCount;
   Future<CopyDeviceList> Function()? readDevices;
   Future<SourceBinding> Function()? readSource;
   Future<CopyPreview> Function(CopyRequestDraft)? makePreview;

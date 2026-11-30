@@ -101,7 +101,7 @@ class TaskSummary {
   final bool photoPreparation;
   final bool pendingCancellation;
   bool get waitingForImport => workflowStage == 'waiting_import' && state == TaskRunState.queued;
-  bool get isFinishing => state == TaskRunState.running && (progressPercent >= 100 || workflowStage == 'finalizing');
+  bool get isFinishing => state == TaskRunState.running && (workflowStage == 'finalizing' || progressPercent >= 100);
   String get etaLabel => waitingForImport
       ? '导入完成后由盒子自动开始识别'
       : isFinishing
@@ -110,10 +110,17 @@ class TaskSummary {
       ? '剩余时间暂不可用'
       : '预计剩余 $remainingMinutes 分钟';
   String get freshnessLabel => freshnessFor(connectionState);
-  String freshnessFor(TaskConnectionState? connection) {
+
+  /// 只说「几分钟前」，不报到秒（`07` 规范 §5-2）。
+  ///
+  /// 断连时改成一句完整的话：这不是实时进度，但盒子可能仍在跑。
+  String freshnessFor(TaskConnectionState? connection, {DateTime? now}) {
     final time = updatedAt?.toLocal();
-    final label = time == null ? '盒子未提供更新时间' : '更新于 ${time.month}月${time.day}日 ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}:${time.second.toString().padLeft(2, '0')}';
-    return connection == TaskConnectionState.connected || connection == null ? label : '上次进度快照 · $label';
+    if (time == null) return '盒子未提供更新时间';
+    final ago = taskRelativeTime(time, now: now);
+    final offline = connection != null && connection != TaskConnectionState.connected;
+    if (ago == '刚刚') return offline ? '这是刚刚的进度，盒子可能还在跑' : '刚刚更新';
+    return offline ? '这是 $ago的进度，盒子可能还在跑' : '$ago更新';
   }
 
   final Set<TaskAction> availableActions;
@@ -281,4 +288,14 @@ abstract interface class TaskExperienceDataSource {
   CopyEstimate copyEstimate(CopyMode mode);
 
   TaskCompletion completion();
+}
+
+/// 「刚刚 / 3 分钟前 / 2 小时前 / 11月25日」——界面上不出现秒级时间。
+String taskRelativeTime(DateTime time, {DateTime? now}) {
+  final diff = (now ?? DateTime.now()).difference(time);
+  if (diff.inMinutes < 1) return '刚刚';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
+  if (diff.inHours < 24) return '${diff.inHours} 小时前';
+  if (diff.inDays < 7) return '${diff.inDays} 天前';
+  return '${time.month}月${time.day}日';
 }

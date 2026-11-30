@@ -319,11 +319,11 @@ void main() {
     expect(find.text('部分完成'), findsWidgets);
     expect(find.text('耗时（盒子统计）：47.74 秒'), findsOneWidget);
     expect(find.text('速度（盒子统计）：暂不可用'), findsOneWidget);
-    expect(find.text('处理完成 5 项（复制 4，跳过 1，失败 0，不适用 0）'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('copy-outcome-copied'))).data, '4');
+    expect(tester.widget<Text>(find.byKey(const Key('copy-outcome-total'))).data, '5');
     await tester.scrollUntilVisible(find.byKey(const Key('copy-report-outcomes')), 400);
     expect(find.text('部分完成（有失败或降级）'), findsOneWidget);
     expect(find.text('复制完成'), findsNothing);
-    expect(find.text('处理完成 5 项（复制 4，跳过 1，失败 0，不适用 0）'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

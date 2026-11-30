@@ -105,7 +105,8 @@ class CopyPlanVerifier {
           token: preview.previewToken,
           items: List.unmodifiable(items),
           signature: jsonEncode([
-            preview.pendingReviewCount,
+            // 待确认数量不属于「要复制什么」：它在用户决定期间会变，由 P1 的
+            // 核对弹窗重新提示；放进签名会让 P1 流程永远走不到，只剩“计划已变化”。
             preview.logicalPhotoCount,
             preview.plannedFileCount,
             preview.totalBytes,

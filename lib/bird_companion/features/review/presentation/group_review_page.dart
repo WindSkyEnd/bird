@@ -315,6 +315,27 @@ class _GroupContent extends StatelessWidget {
     final busy = context.select<GroupReviewCubit, bool>((cubit) => cubit.state.actingGroupId == group.id);
     final thumbnailExtent = _thumbnailExtent(thumbnailSize);
 
+    void openDetail() {
+      final photo = representative;
+      if (photo == null) return;
+      final detailContext = reviewContext.enterGroup(
+        group.id,
+        name: _displayGroupName(group.id),
+        photos: photos.map((photo) => photo.id).toList(growable: false),
+        initialIndex: selectedIndex,
+      );
+      guardBirdNavigation(
+        context,
+        () => Navigator.of(context).pushNamed(
+          BirdRoutes.photoDetail,
+          arguments: PhotoDetailArgs.fromReview(
+            detailContext,
+            fileId: photo.id,
+          ),
+        ),
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
@@ -337,26 +358,7 @@ class _GroupContent extends StatelessWidget {
               children: [
                 BirdPressable(
                   borderRadius: BorderRadius.circular(18),
-                  onTap: representative == null
-                      ? null
-                      : () {
-                          final detailContext = reviewContext.enterGroup(
-                            group.id,
-                            name: _displayGroupName(group.id),
-                            photos: photos.map((photo) => photo.id).toList(growable: false),
-                            initialIndex: selectedIndex,
-                          );
-                          guardBirdNavigation(
-                            context,
-                            () => Navigator.of(context).pushNamed(
-                              BirdRoutes.photoDetail,
-                              arguments: PhotoDetailArgs.fromReview(
-                                detailContext,
-                                fileId: representative.id,
-                              ),
-                            ),
-                          );
-                        },
+                  onTap: representative == null ? null : openDetail,
                   child: _HeroPhoto(
                     photo: representative,
                     media: media,
@@ -393,24 +395,18 @@ class _GroupContent extends StatelessWidget {
           onChanged: busy ? null : onScopeChanged,
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _MarkButton(label: '弃选', icon: Icons.delete_outline, color: AppColors.danger, filled: activeKeepState == KeepState.discard, onTap: busy ? null : () => _mark(context, representativeId, KeepState.discard)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _MarkButton(label: '待确认', icon: Icons.help_outline, color: AppColors.amber, filled: activeKeepState == KeepState.pending, onTap: busy ? null : () => _mark(context, representativeId, KeepState.pending)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _MarkButton(label: '保留', icon: Icons.check_circle_outline, color: AppColors.brand, filled: activeKeepState == KeepState.keep, onTap: busy ? null : () => _mark(context, representativeId, KeepState.keep)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _MarkButton(label: '精选', icon: Icons.star_outline, color: AppColors.amber, filled: activeKeepState == KeepState.featured, onTap: busy ? null : () => _mark(context, representativeId, KeepState.featured)),
-            ),
-          ],
+        _MarkActionBar(
+          keepState: activeKeepState,
+          busy: busy,
+          onDiscard: () => _mark(context, representativeId, KeepState.discard),
+          onPending: () => _mark(context, representativeId, KeepState.pending),
+          onKeep: () => _mark(context, representativeId, KeepState.keep),
+          onMore: () => _showMoreActions(
+            context,
+            representativeId,
+            onDetail: openDetail,
+            featured: activeKeepState == KeepState.featured,
+          ),
         ),
         const SizedBox(height: 12),
         GroupReviewComparisonAction(
@@ -453,6 +449,59 @@ class _GroupContent extends StatelessWidget {
     );
   }
 
+  Future<void> _showMoreActions(
+    BuildContext context,
+    String id, {
+    required VoidCallback onDetail,
+    required bool featured,
+  }) async {
+    final action = await showModalBottomSheet<_MoreAction>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppColors.paper,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 6),
+            ListTile(
+              minTileHeight: 68,
+              leading: const Icon(Icons.info_outline_rounded, color: AppColors.brand),
+              title: const Text('这张的情况', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              subtitle: const Text('AI 为什么这么认，照片有多清楚', style: TextStyle(fontSize: 13.5)),
+              onTap: () => Navigator.pop(sheetContext, _MoreAction.detail),
+            ),
+            ListTile(
+              minTileHeight: 68,
+              enabled: !featured,
+              leading: const Icon(Icons.star_outline_rounded, color: AppColors.amber),
+              title: const Text('精选这张', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              subtitle: Text(featured ? '已经标成精选' : '这次拍摄里最好的一张', style: const TextStyle(fontSize: 13.5)),
+              onTap: () => Navigator.pop(sheetContext, _MoreAction.featured),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
+                  onPressed: () => Navigator.pop(sheetContext),
+                  child: const Text('取消'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    if (action == _MoreAction.detail) {
+      onDetail();
+    } else if (!featured) {
+      await _mark(context, id, KeepState.featured);
+    }
+  }
+
   Future<void> _mark(
     BuildContext context,
     String id,
@@ -493,11 +542,13 @@ class _GroupContent extends StatelessWidget {
 }
 
 String _keepStateActionLabel(KeepState state) => switch (state) {
-  KeepState.pending => '未标记',
+  KeepState.pending => '先放着',
   KeepState.keep => '保留',
-  KeepState.discard => '弃选',
+  KeepState.discard => '不用',
   KeepState.featured => '精选',
 };
+
+enum _MoreAction { detail, featured }
 
 class _HeroPhoto extends StatelessWidget {
   const _HeroPhoto({
@@ -713,11 +764,87 @@ double _thumbnailExtent(String preference) => switch (preference) {
   _ => 96,
 };
 
+class _MarkActionBar extends StatelessWidget {
+  const _MarkActionBar({
+    required this.keepState,
+    required this.busy,
+    required this.onDiscard,
+    required this.onPending,
+    required this.onKeep,
+    required this.onMore,
+  });
+
+  final KeepState? keepState;
+  final bool busy;
+  final VoidCallback onDiscard;
+  final VoidCallback onPending;
+  final VoidCallback onKeep;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    VoidCallback? enabled(VoidCallback callback) => busy ? null : callback;
+    final buttons = <Widget>[
+      _MarkButton(
+        label: '不用',
+        hint: '这张不要',
+        color: AppColors.danger,
+        filled: keepState == KeepState.discard,
+        onTap: enabled(onDiscard),
+      ),
+      _MarkButton(
+        label: '先放着',
+        hint: '以后再看',
+        color: AppColors.inkMuted,
+        filled: keepState == KeepState.pending,
+        onTap: enabled(onPending),
+      ),
+      _MarkButton(
+        label: '保留',
+        hint: keepState == KeepState.featured ? '已经是精选' : '放进待复制',
+        color: AppColors.brand,
+        filled: keepState == KeepState.keep || keepState == KeepState.featured,
+        onTap: enabled(onKeep),
+      ),
+    ];
+    // 大字体下三个按钮一行放不下，改为整行堆叠，避免文案被截断。
+    if (MediaQuery.textScalerOf(context).scale(1) >= 1.3) {
+      return Column(
+        children: [
+          for (final button in buttons) ...[
+            SizedBox(width: double.infinity, child: button),
+            const SizedBox(height: 8),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: _MoreButton(expanded: true, onTap: enabled(onMore)),
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        for (final button in buttons) ...[
+          Expanded(child: button),
+          const SizedBox(width: 10),
+        ],
+        _MoreButton(onTap: enabled(onMore)),
+      ],
+    );
+  }
+}
+
 class _MarkButton extends StatelessWidget {
-  const _MarkButton({required this.label, required this.icon, required this.color, required this.onTap, this.filled = false});
+  const _MarkButton({
+    required this.label,
+    required this.hint,
+    required this.color,
+    required this.onTap,
+    this.filled = false,
+  });
 
   final String label;
-  final IconData icon;
+  final String hint;
   final Color color;
   final VoidCallback? onTap;
   final bool filled;
@@ -726,18 +853,67 @@ class _MarkButton extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton(
     onPressed: onTap,
     style: OutlinedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      minimumSize: const Size(0, 58),
       foregroundColor: filled ? Colors.white : color,
       backgroundColor: filled ? color : Colors.transparent,
-      side: BorderSide(color: filled ? color : AppColors.outline),
+      side: BorderSide(color: filled ? color : AppColors.outline, width: 1.4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
     ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 4),
-        Flexible(child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 12))),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          hint,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: filled ? Colors.white70 : color.withValues(alpha: 0.78),
+          ),
+        ),
       ],
+    ),
+  );
+}
+
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.onTap, this.expanded = false});
+
+  final VoidCallback? onTap;
+  final bool expanded;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '更多操作，精选这张或看这张的情况',
+    child: OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        minimumSize: expanded ? const Size(0, 52) : const Size(52, 58),
+        padding: expanded ? const EdgeInsets.symmetric(horizontal: 12) : EdgeInsets.zero,
+        foregroundColor: AppColors.inkMuted,
+        side: const BorderSide(color: AppColors.outline),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      ),
+      child: expanded
+          ? const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.more_horiz_rounded, size: 20),
+                SizedBox(width: 6),
+                Text('更多', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ],
+            )
+          : const Icon(Icons.more_horiz_rounded, size: 24),
     ),
   );
 }

@@ -84,7 +84,7 @@ void main() {
     });
 
     testWidgets(
-      '360dp at 1.5x exposes the same four capabilities in grid and sheet',
+      '360dp at 1.5x keeps all five capabilities reachable',
       (tester) async {
         tester.view.physicalSize = const Size(1080, 2400);
         tester.view.devicePixelRatio = 3;
@@ -109,22 +109,24 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // 四个卡片 + 一行同步入口：五个能力仍然全部可达。
         for (final type in TaskType.values) {
           expect(find.byKey(Key('task-action-${type.name}')), findsOneWidget);
         }
-        expect(find.text('当前没有可用批次'), findsWidgets);
+        // 不可用理由在卡片上压缩成 4–5 个字，完整句子下沉到详情。
+        expect(find.text('无批次'), findsNWidgets(2));
+        expect(find.text('暂不可用'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(
-          find.byKey(const Key('task-executable-actions-button')),
+        final importTile = find.byKey(const Key('task-action-importIndex'));
+        await tester.scrollUntilVisible(
+          importTile,
+          200,
+          scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(importTile);
         await tester.pumpAndSettle();
-
-        expect(find.text('当前可执行操作'), findsOneWidget);
-        expect(find.text('连接盒子后可用'), findsWidgets);
-        expect(find.byIcon(Icons.lock_outline_rounded), findsNWidgets(3));
-
-        await tester.tap(find.text(TaskType.importIndex.label).last);
+        await tester.tap(importTile);
         await tester.pumpAndSettle();
         expect(openedSdCard, isTrue);
         expect(tester.takeException(), isNull);

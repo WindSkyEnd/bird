@@ -78,7 +78,8 @@ void main() {
     await tester.pump();
 
     expect(_keyStartingWith('task-timeline-step-'), findsNWidgets(4));
-    expect(_keyStartingWith('task-detail-info-row-'), findsNWidgets(4));
+    // 信息行按 05 文件 §2-4 砍到必要项：运行中只有「来源批次」和「当前文件」。
+    expect(_keyStartingWith('task-detail-info-row-'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 }

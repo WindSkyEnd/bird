@@ -432,7 +432,10 @@ class CopyPreview {
   final int missingCount;
   final int permissionErrorCount;
 
-  /// Null means the connected backend has not supplied a review count.
+  /// 本次实际计划复制的文件里，人工 `keep_state=pending` 的数量（后端 P1）。
+  ///
+  /// 后端按文件记录计数，RAW+JPEG 还没有聚合为一张照片，所以界面口径是
+  /// 「个文件」。字段缺失时保持 null：未知不能当 0，也不能据此拦复制。
   final int? pendingReviewCount;
 
   bool get hasEnoughSpace => targetFreeBytes - safetyReserveBytes >= totalBytes;
@@ -498,7 +501,9 @@ class CopyPreview {
       unsupportedCount: ProtocolValidation.nonNegativeInt(json, 'unsupported_count'),
       missingCount: ProtocolValidation.nonNegativeInt(json, 'missing_count'),
       permissionErrorCount: ProtocolValidation.nonNegativeInt(json, 'permission_error_count'),
-      pendingReviewCount: ProtocolValidation.optionalNonNegativeInt(json, 'pending_review_count'),
+      pendingReviewCount: json.containsKey('pending_review_count')
+          ? ProtocolValidation.nonNegativeInt(json, 'pending_review_count')
+          : null,
     );
   }
 }

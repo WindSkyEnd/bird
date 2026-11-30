@@ -19,10 +19,10 @@ abstract final class JobStatusViewAdapter {
     'copying',
     'verifying',
     'exporting_xmp',
+    'finalizing',
     'completed',
     'indexing',
     'thumbnailing',
-    'finalizing',
     'import_not_completed',
   };
 

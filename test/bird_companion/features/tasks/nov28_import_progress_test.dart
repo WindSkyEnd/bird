@@ -40,7 +40,8 @@ void main() {
     );
     expect(find.text('导入与索引 · 已完成'), findsOneWidget);
     expect(find.text('AI 识别 · 已完成'), findsOneWidget);
-    expect(find.textContaining('上次进度快照'), findsWidgets);
+    // 新设计把离线快照文案改成「这是 …的进度，盒子可能还在跑」，仍证明展示的是快照。
+    expect(find.textContaining('盒子可能还在跑'), findsWidgets);
     expect(find.text('剩余时间暂不可用'), findsOneWidget);
     expect(find.textContaining('浏览图片由盒子另行准备'), findsOneWidget);
   });

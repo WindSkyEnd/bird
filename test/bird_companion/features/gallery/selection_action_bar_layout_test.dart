@@ -14,7 +14,7 @@ void main() {
 
       expect(find.text('批量操作'), findsOneWidget);
       expect(find.text('确认保留'), findsOneWidget);
-      expect(find.text('确认弃选'), findsOneWidget);
+      expect(find.text('确认不用'), findsOneWidget);
       expect(find.text('添加标签'), findsOneWidget);
       expect(find.text('复制所选'), findsOneWidget);
       expect(find.text('更多操作'), findsOneWidget);

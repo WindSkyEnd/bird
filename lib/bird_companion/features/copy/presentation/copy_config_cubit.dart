@@ -29,6 +29,23 @@ String copyPreflightMessage(CopyPreflightInvalidation reason) => switch (reason)
   CopyPreflightInvalidation.verificationFailed => '预检未通过，请重新检测后再开始复制。',
 };
 
+/// 提交前发现「还有文件没人工确认」时的待核对信息（后端 P1）。
+///
+/// 只由二次预检的结果产生：数量在两次预检之间变化时必须重新核对，所以
+/// [previewToken] 一并带出来，页面弹窗只对最新一次预检生效。
+class CopyPendingReviewPrompt {
+  const CopyPendingReviewPrompt({required this.count, required this.previewToken});
+
+  final int count;
+  final String previewToken;
+
+  @override
+  bool operator ==(Object other) => other is CopyPendingReviewPrompt && other.count == count && other.previewToken == previewToken;
+
+  @override
+  int get hashCode => Object.hash(count, previewToken);
+}
+
 class CopyConfigState {
   const CopyConfigState({
     required this.scope,
@@ -75,6 +92,7 @@ class CopyConfigState {
     this.invalidationReason,
     this.planIntegrity,
     this.planNotice,
+    this.pendingReviewPrompt,
   });
 
   final CopyScope scope;
@@ -120,6 +138,9 @@ class CopyConfigState {
   final CopyPreflightInvalidation? invalidationReason;
   final CopyPlanIntegrity? planIntegrity;
   final String? planNotice;
+
+  /// 非空时页面弹「还有文件没人工确认」的核对框；用户确认或离开页面后清空。
+  final CopyPendingReviewPrompt? pendingReviewPrompt;
   CopyPreflightStatus get preflightStatus => preview?.isExpired == true
       ? CopyPreflightStatus.invalidated
       : preflightPhase ??
@@ -301,6 +322,8 @@ class CopyConfigState {
     CopyPlanIntegrity? planIntegrity,
     String? planNotice,
     bool clearPlanNotice = false,
+    CopyPendingReviewPrompt? pendingReviewPrompt,
+    bool clearPendingReviewPrompt = false,
   }) => CopyConfigState(
     scope: scope ?? this.scope,
     batchId: batchId ?? this.batchId,
@@ -346,6 +369,7 @@ class CopyConfigState {
     invalidationReason: clearInvalidation ? null : invalidationReason ?? this.invalidationReason,
     planIntegrity: clearPreview ? null : planIntegrity ?? this.planIntegrity,
     planNotice: clearPreview || clearPlanNotice ? null : planNotice ?? this.planNotice,
+    pendingReviewPrompt: clearPendingReviewPrompt || clearPreview ? null : pendingReviewPrompt ?? this.pendingReviewPrompt,
   );
 }
 
@@ -446,6 +470,9 @@ class CopyConfigCubit extends Cubit<CopyConfigState> {
   bool _planReconfirmationRequired = false;
   String? _expiredPlanSignature;
 
+  /// 用户已经点过「仍然复制当前范围」的那一次待确认数量；计划或预检一变就作废。
+  int? _confirmedPendingReviewCount;
+
   Future<CopyPreview> _requestPreview(CopyRequestDraft draft) async {
     final requestedAt = DateTime.now();
     return (await _repository.preview(draft)).boundedForRequest(requestedAt);
@@ -466,6 +493,7 @@ class CopyConfigCubit extends Cubit<CopyConfigState> {
     if (isClosed || state.submitted) return;
     ++_contextVersion;
     _planReconfirmationRequired = false;
+    _confirmedPendingReviewCount = null;
     _expiry?.cancel();
     _trace('copy_preflight_invalidated', reason: reason);
     emit((next ?? state).copyWith(clearPreview: true, loadingPreview: false, checkingPlan: false, submitting: _creating ? null : false, preflightStatus: CopyPreflightStatus.invalidated, invalidationReason: reason));
@@ -938,6 +966,7 @@ class CopyConfigCubit extends Cubit<CopyConfigState> {
       final integrity = await _verifyPlan(preview, () => _current(environment, configuration, operation) && version == _contextVersion);
       if (!_current(environment, configuration, operation) || version != _contextVersion) return false;
       _planReconfirmationRequired = false;
+      _confirmedPendingReviewCount = null;
       emit(state.copyWith(loadingPreview: false, preview: preview, planIntegrity: integrity, clearInvalidation: true, preflightStatus: CopyPreflightStatus.valid));
       _armExpiry(preview);
       return integrity.verified;
@@ -1052,10 +1081,18 @@ class CopyConfigCubit extends Cubit<CopyConfigState> {
       // Re-read after a slow preflight, including source binding. A concurrent
       // refresh shares the request; it cannot authorize a different draft.
       if (!await refreshDevices() || !_current(environment, configuration, operation) || version != _contextVersion) return false;
-      emit(state.copyWith(preview: refreshed, planIntegrity: integrity, preflightStatus: CopyPreflightStatus.valid, clearInvalidation: true, clearPlanNotice: true));
+      emit(state.copyWith(preview: refreshed, planIntegrity: integrity, preflightStatus: CopyPreflightStatus.valid, clearInvalidation: true, clearPlanNotice: true, clearPendingReviewPrompt: true));
       _armExpiry(refreshed);
       if (confirmed.signature != integrity.signature) {
         emit(state.copyWith(planNotice: '预检计划已变化，请核对更新后的明细，再次点击开始复制确认。'));
+        return false;
+      }
+      // P1：二次预检的待确认数量大于 0 时，先让用户核对一次再创建任务。
+      // 数量在两次预检之间变化（包括上次「仍然复制」之后又变）必须重新核对；
+      // 字段缺失按未知处理，不拦复制，也不当成 0。
+      final pendingReview = refreshed.pendingReviewCount;
+      if (!state.fullBackup && pendingReview != null && pendingReview > 0 && pendingReview != _confirmedPendingReviewCount) {
+        emit(state.copyWith(submitting: false, checkingPlan: false, pendingReviewPrompt: CopyPendingReviewPrompt(count: pendingReview, previewToken: refreshed.previewToken)));
         return false;
       }
       if (state.submissionBlockReason != null) return false;
@@ -1111,6 +1148,23 @@ class CopyConfigCubit extends Cubit<CopyConfigState> {
       if (sent) _creating = false;
       if (!isClosed && (operation == _operation || sent) && state.submitting) emit(state.copyWith(submitting: false, checkingPlan: false));
     }
+  }
+
+  /// 弹窗选「仍然复制当前范围」：记下这次核对的数量后重新走一遍提交。
+  ///
+  /// 重新提交会再做一次预检；数量又变了会再次弹出核对框（P1 要求），没变才创建。
+  void keepPendingReviewAndContinue() {
+    final prompt = state.pendingReviewPrompt;
+    if (isClosed || prompt == null) return;
+    _confirmedPendingReviewCount = prompt.count;
+    emit(state.copyWith(clearPendingReviewPrompt: true));
+    unawaited(submit());
+  }
+
+  /// 关掉核对框（选「先去确认」或直接返回）：不自动提交，等用户回来重新预检。
+  void dismissPendingReviewPrompt() {
+    if (isClosed || state.pendingReviewPrompt == null) return;
+    emit(state.copyWith(clearPendingReviewPrompt: true));
   }
 
   @override
