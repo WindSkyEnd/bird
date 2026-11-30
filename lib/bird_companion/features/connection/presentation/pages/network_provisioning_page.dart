@@ -122,6 +122,7 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
 
   void _openManualForm(NetworkProvisioningCubit cubit, {StaNetworkKind kind = StaNetworkKind.router}) {
     _phoneReadGeneration++;
+    cubit.prepareWifiFormEvidence();
     setState(() {
       _phoneSnapshot = null;
       _readingPhoneWifi = false;
@@ -194,6 +195,9 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
   Future<void> _showConventionalWifiOptions(DeviceCapabilities? capabilities, NetworkProvisioningCubit cubit) async {
     if (capabilities == null || _openingOptions) return;
     _openingOptions = true;
+    // The connection flow has no earlier status evidence; start the bounded read
+    // while the user chooses, so the form can show the saved-config card.
+    cubit.prepareWifiFormEvidence();
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(

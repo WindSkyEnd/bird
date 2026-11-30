@@ -89,18 +89,86 @@ class PhoneDiagnosticLifecycle extends StatefulWidget {
 }
 
 class _PhoneDiagnosticLifecycleState extends State<PhoneDiagnosticLifecycle> with WidgetsBindingObserver {
+  bool? _keyboardVisible;
+  double? _insetsBottom;
+  String? _focusKind;
+  void Function(FlutterErrorDetails)? _previousErrorHandler;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.recorder.setLifecycle(WidgetsBinding.instance.lifecycleState?.name ?? 'resumed');
+    FocusManager.instance.addListener(_onFocusChanged);
+    _previousErrorHandler = FlutterError.onError;
+    FlutterError.onError = _onFrameworkError;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _recordMetrics();
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => widget.recorder.setLifecycle(state.name);
+
+  // Recorded only when the keyboard/inset geometry changes, never per frame.
+  @override
+  void didChangeMetrics() => _recordMetrics();
+
+  void _recordMetrics() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final view = views.first;
+    final ratio = view.devicePixelRatio;
+    final insets = view.viewInsets.bottom;
+    final keyboardVisible = insets > 0;
+    if (keyboardVisible == _keyboardVisible && insets == _insetsBottom) return;
+    _keyboardVisible = keyboardVisible;
+    _insetsBottom = insets;
+    final size = view.physicalSize;
+    widget.recorder.record({
+      'event': 'keyboard_metrics_changed',
+      'keyboard_visible': keyboardVisible,
+      'view_insets_bottom': insets,
+      'view_height': size.height / ratio,
+      'view_width': size.width / ratio,
+    });
+  }
+
+  void _onFocusChanged() {
+    final focus = FocusManager.instance.primaryFocus;
+    final kind = focus == null ? 'none' : focus.context?.widget.runtimeType.toString() ?? 'unnamed_focus';
+    if (kind == _focusKind) return;
+    final previous = _focusKind;
+    _focusKind = kind;
+    widget.recorder.record({
+      'event': 'focus_changed',
+      'has_focus': focus != null,
+      'focus_kind': kind,
+      'previous_focus_kind': previous,
+      'keyboard_visible': _keyboardVisible,
+    });
+  }
+
+  // Keeps the first framework/render failure visible in the export while still
+  // delegating to the previous handler, so crash reporting is not replaced.
+  void _onFrameworkError(FlutterErrorDetails details) {
+    try {
+      widget.recorder.record({
+        'event': 'framework_error',
+        'error_class': details.exception.runtimeType.toString(),
+        'framework_error_kind': details.library ?? 'unknown',
+      });
+    } catch (_) {
+      /* Diagnostics never interfere with error handling. */
+    }
+    _previousErrorHandler?.call(details);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeListener(_onFocusChanged);
+    if (FlutterError.onError == _onFrameworkError) FlutterError.onError = _previousErrorHandler;
     unawaited(widget.recorder.flush());
     super.dispose();
   }

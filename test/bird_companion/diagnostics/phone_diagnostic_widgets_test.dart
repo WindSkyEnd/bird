@@ -70,6 +70,35 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await recorder.dispose();
   });
+  testWidgets('keyboard geometry and focus changes are recorded once per change', (tester) async {
+    final recorder = PhoneDiagnosticRecorder(_Storage());
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(
+      PhoneDiagnosticLifecycle(
+        recorder: recorder,
+        child: const MaterialApp(home: Scaffold(body: Center(child: TextField()))),
+      ),
+    );
+    await tester.pump();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 0);
+    await tester.pump();
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+
+    final snapshot = await recorder.snapshot();
+    final events = (snapshot['events'] as List).cast<Map>();
+    final metrics = events.where((event) => event['event'] == 'keyboard_metrics_changed').toList();
+    expect(metrics.where((event) => event['keyboard_visible'] == true), isNotEmpty);
+    expect(metrics.where((event) => event['keyboard_visible'] == false), isNotEmpty);
+    expect(metrics.where((event) => (event['view_insets_bottom'] as num) == 320), hasLength(1));
+    expect(events.where((event) => event['event'] == 'focus_changed'), isNotEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await recorder.dispose();
+  });
+
   test('actual build identity is cached rather than repeatedly hashing the installed APK', () async {
     var calls = 0;
     const channel = MethodChannelBirdBoxBleDiagnosticFilePlatform.channel;

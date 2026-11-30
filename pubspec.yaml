@@ -1,7 +1,7 @@
 ﻿name: aves
 description: Bird Companion mobile client for connecting to and managing the bird photography box.
 publish_to: none
-version: 1.14.12+178
+version: 1.14.12+179
 
 environment:
   flutter: 3.44.5

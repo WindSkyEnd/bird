@@ -746,6 +746,36 @@ void main() {
     expect(repository.calls.where((call) => call == 'setStaConfig'), hasLength(1));
     expect(cubit.state.phase, NetworkProvisioningPhase.configuringSta);
   });
+
+  testWidgets('opening the manual Wi-Fi form from the connection flow reads the status and shows the saved card', (tester) async {
+    final repository = FakeProvisioningRepository(networkStatus: _savedStatus());
+    final cubit = NetworkProvisioningCubit(repository);
+    addTearDown(cubit.close);
+    addTearDown(repository.dispose);
+    cubit.openWifiProvisioning(_deviceInfo());
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: BlocProvider.value(
+            value: cubit,
+            child: NetworkProvisioningPage(onBack: () {}, onReauthorize: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wifi-box-saved')), findsNothing);
+
+    await tester.tap(find.text('选择或手动输入网络'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('手动输入 Wi-Fi'));
+    await tester.pumpAndSettle();
+
+    expect(repository.calls.where((call) => call == 'getNetworkStatus'), hasLength(1));
+    expect(find.textContaining('盒子已保存配置：BirdLab-5G'), findsOneWidget);
+    expect(find.textContaining('尚未与板端确认'), findsOneWidget);
+  });
 }
 
 /// Phone platform double whose permission can be granted between two reads.
@@ -799,6 +829,17 @@ Widget _pageHarness(
       ),
     ),
   ),
+);
+
+ProvisioningNetworkStatus _savedStatus() => ProvisioningNetworkStatus(
+  activeMode: ProvisioningNetworkMode.directAp,
+  desiredMode: ProvisioningNetworkMode.directAp,
+  operationState: NetworkOperationState.apReady,
+  operationId: 'op_saved_card',
+  busy: false,
+  directAp: const DirectApSnapshot(ssid: 'BirdBox-1A2B3C4D'),
+  infrastructureSta: const InfrastructureStaSnapshot(saved: true, ssid: 'BirdLab-5G'),
+  updatedAt: DateTime.utc(2026, 11, 30),
 );
 
 ProvisioningDeviceInfo _deviceInfo() => ProvisioningDeviceInfo(

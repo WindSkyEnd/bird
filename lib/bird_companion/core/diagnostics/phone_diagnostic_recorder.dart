@@ -150,6 +150,22 @@ final class PhoneDiagnosticRecorder {
     'component',
     'source',
     'release_reason',
+    // Keyboard/viewport and focus evidence for the "black screen after closing
+    // the keyboard" report. Only geometry and widget kinds, never text content.
+    'keyboard_visible',
+    'view_insets_bottom',
+    'view_height',
+    'view_width',
+    'has_focus',
+    'focus_kind',
+    'previous_focus_kind',
+    'framework_error_kind',
+    // Saved-config card decision for the Wi-Fi form.
+    'saved_config_present',
+    'saved_ssid_present',
+    'card_decision',
+    'read_elapsed_ms',
+    'read_timeout_ms',
   };
 
   void record(Map<String, dynamic> event) {

@@ -286,6 +286,7 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   int? _expectedScanBatchCount;
   var _scanCompleteSeen = false;
   var _resumeConsumed = false;
+  String? _formStatusReadKey;
 
   bool get networkStatusResumeRequired => !_resumeConsumed && _repository is ProvisioningSessionRepository && (_repository as ProvisioningSessionRepository).networkStatusResumeRequired;
 
@@ -808,6 +809,72 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
     );
     if (info.capabilities.infrastructureSta && info.capabilities.dppUsableByBox) {
       unawaited(_refreshDppAvailability(generation));
+    }
+    _formStatusReadKey = null;
+  }
+
+  /// Prepares the saved/current-network evidence the Wi-Fi form shows.
+  ///
+  /// The connection flow reaches the form without ever reading the box status,
+  /// so this is called when the user actually intends to configure Wi-Fi. It
+  /// reuses an existing same-device read, otherwise performs one bounded read;
+  /// repeated calls for the same device and page generation share that request.
+  void prepareWifiFormEvidence() {
+    final deviceId = state.trustedDeviceId;
+    if (deviceId == null || !(state.capabilities?.infrastructureSta ?? false)) return;
+    final observed = state.observedSta;
+    if (observed != null) {
+      _trace(
+        'wifi_form_saved_config_reused',
+        fields: {
+          'saved_config_present': observed.saved,
+          'saved_ssid_present': (observed.ssid ?? '').isNotEmpty,
+          'card_decision': _savedCardDecision(observed),
+        },
+      );
+      return;
+    }
+    final key = '$deviceId#$_generation';
+    if (_formStatusReadKey == key) return;
+    _formStatusReadKey = key;
+    unawaited(_readNetworkStatusForWifiForm(deviceId, _generation));
+  }
+
+  static String _savedCardDecision(InfrastructureStaSnapshot saved) => !saved.saved
+      ? 'hidden_no_saved_config'
+      : (saved.ssid ?? '').isNotEmpty
+      ? 'shown_with_name'
+      : 'shown_without_name';
+
+  Future<void> _readNetworkStatusForWifiForm(String deviceId, int generation) async {
+    final started = DateTime.now();
+    _trace('wifi_form_status_read_started', fields: {'entry_point': 'wifi_form', 'read_timeout_ms': statusReadTimeout.inMilliseconds});
+    try {
+      final status = await _repository.getNetworkStatus().timeout(statusReadTimeout);
+      if (isClosed || generation != _generation || state.trustedDeviceId != deviceId) return;
+      final saved = status.infrastructureSta;
+      emit(_observed(state, status));
+      _trace(
+        'wifi_form_status_read_completed',
+        fields: {
+          'read_elapsed_ms': DateTime.now().difference(started).inMilliseconds,
+          'saved_config_present': saved.saved,
+          'saved_ssid_present': (saved.ssid ?? '').isNotEmpty,
+          'card_decision': _savedCardDecision(saved),
+        },
+      );
+    } catch (error) {
+      if (isClosed || generation != _generation || state.trustedDeviceId != deviceId) return;
+      _formStatusReadKey = null;
+      _trace(
+        'wifi_form_status_read_failed',
+        error: error,
+        fields: {
+          'read_elapsed_ms': DateTime.now().difference(started).inMilliseconds,
+          'timeout': error is TimeoutException,
+          'card_decision': 'hidden_read_failed',
+        },
+      );
     }
   }
 
