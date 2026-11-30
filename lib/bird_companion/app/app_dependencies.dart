@@ -689,10 +689,20 @@ class BirdCompanionScope extends InheritedWidget {
   const BirdCompanionScope({
     super.key,
     required this.dependencies,
+    this.provisioningRepository,
     required super.child,
   });
 
   final BirdCompanionDependencies dependencies;
+
+  /// Effective provisioning repository for pages that are pushed without going
+  /// through the router, such as the in-shell network settings page.
+  ///
+  /// Production leaves this null so the dependency graph stays the single
+  /// source of truth. The simulated debug shell injects its deterministic
+  /// repository here; otherwise the settings page would recover BLE through the
+  /// real platform implementation and never find the simulated box.
+  final ProvisioningRepository? provisioningRepository;
 
   static BirdCompanionDependencies of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<BirdCompanionScope>();
@@ -703,6 +713,16 @@ class BirdCompanionScope extends InheritedWidget {
   /// 独立预览/测试环境可能没有盒子会话，返回 null。
   static BirdCompanionDependencies? maybeOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<BirdCompanionScope>()?.dependencies;
 
+  /// The repository the current route tree provisions boxes with. Pages must use
+  /// this instead of [BirdCompanionDependencies.provisioningRepository] so a
+  /// shell-level override also reaches them.
+  static ProvisioningRepository provisioningRepositoryOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<BirdCompanionScope>();
+    assert(scope != null, 'BirdCompanionScope is missing from the widget tree.');
+    return scope?.provisioningRepository ?? scope!.dependencies.provisioningRepository;
+  }
+
   @override
-  bool updateShouldNotify(BirdCompanionScope oldWidget) => dependencies != oldWidget.dependencies;
+  bool updateShouldNotify(BirdCompanionScope oldWidget) =>
+      dependencies != oldWidget.dependencies || provisioningRepository != oldWidget.provisioningRepository;
 }

@@ -1,0 +1,77 @@
+{
+  "batch": "F28-B10",
+  "generated_at": "2026-11-30T17:05:00+08:00",
+  "purpose": "模拟壳配网仓库接线 + 网络设置页蓝牙断连可见性 + 已保存 Wi-Fi 夹具补 ssid",
+  "device": {
+    "serial": "9d7e1ddc",
+    "model": "23113RKC6C",
+    "product": "vermeer",
+    "note": "临时查看机，不是交接单指定的 OPPO PMA110 / 华为 MIS-AL00"
+  },
+  "builds": {
+    "normal": {
+      "file": "build/delivery/f28-b10-candidate-20261130/BirdBox-1.14.12-178-debug.apk",
+      "package_id": "deckers.thibault.aves.bird",
+      "version_code": 178,
+      "sha256": "292c0ca35871863a425a772bd859a64dacc88185061c063610c7887aff08084a",
+      "bytes": 191039830,
+      "build_id": "ble-20261130T085035791Z-5e59116201a5",
+      "source_fingerprint": "5e59116201a5dbecebd929e8dffc5e2c418cedd663b41cadf3c0ae813771b6c9",
+      "git_sha": "7a97ce772604a0809236bb89c63dd6707a7d5804"
+    },
+    "simulation": {
+      "file": "build/delivery/f28-b10-sim-candidate-20261130/BirdBox-Sim-1.14.12-178-debug.apk",
+      "package_id": "deckers.thibault.aves.bird.sim",
+      "version_code": 178,
+      "sha256": "7de25ed9995b665e48e0a3b4b888bdd953b81638d021d56b7f690c0c226935c3",
+      "bytes": 191050334,
+      "build_id": "ble-20261130T085302596Z-5e59116201a5"
+    },
+    "signing_certificate_sha256": "6a2348bbac99751de83a65473ed5641ac4facf7de7192e1375992dac0cc8d6f2",
+    "same_as_v13_delivery_certificate": false,
+    "cover_upgrade_over_v13": false
+  },
+  "install": {
+    "command": "adb install -r <apk>",
+    "result": "Success (both packages)",
+    "data": "原地更新，未卸载",
+    "verified_version_code": 178
+  },
+  "device_checks": [
+    {
+      "check": "Normal 包冷启动",
+      "result": "通过",
+      "detail": "1.14.12+178，进入「查找盒子」，蓝牙未连接、未发现盒子，无崩溃"
+    },
+    {
+      "check": "Sim 包冷启动与配对",
+      "result": "通过",
+      "detail": "查找盒子 → 连接此盒子 → 验证设备 → 配对码 123456 → 连接方式"
+    },
+    {
+      "check": "Sim 包进入 Wi-Fi 表单",
+      "result": "通过",
+      "detail": "加入现有 Wi-Fi → 选择或手动输入网络 → 手动输入 Wi-Fi；扫描返回 BirdLab-5G(-38dBm)，选中后自动填入名称与 BSSID"
+    },
+    {
+      "check": "Sim 包 STA 验证",
+      "result": "未通过（环境限制）",
+      "detail": "提交后进入「确认 Wi-Fi 连接 / 盒子验证未完成」。手机未加入模拟的 BirdLab-5G（本机 WLAN 关闭、该 SSID 不存在），无法完成同网验证；因此进不了主页外壳，也就没有在这台机器上点到「设置 → 网络设置」。"
+    },
+    {
+      "check": "设置 → 网络设置（修复点）",
+      "result": "本机未能点击验证",
+      "detail": "该页只在外壳内可达；本机无法完成模拟 STA 验证，故以 widget 用例与代码路径为准（network_settings_page_test.dart 覆盖断连提示、模拟仓库复用原因）。"
+    }
+  ],
+  "observations": [
+    "模拟表单走连接流程时不会出现「盒子已保存配置」卡（该表单打开时未读取网络状态，observedSta 为空）；带该卡的是设置页路径。真机上设置页读取状态后才会显示。",
+    "输入 Wi-Fi 密码后收起键盘，页面在本机出现过整屏黑帧，按返回键后恢复（Flutter/Impeller + MIUI 输入法切换），与本批改动无关，记为待观察。",
+    "adb shell input text 在本机讯飞输入法下会把拉丁字母组合成中文候选（BirdLab-5G 曾变成乱码），已改用「扫描结果点选」规避。"
+  ],
+  "not_run": [
+    "真实 K7 盒子的 STA 入网与同网验证",
+    "设置 → 网络设置 在真机上的点击验证（需要能进外壳）",
+    "A01–A11 / N01–N14 全量真机矩阵"
+  ]
+}

@@ -183,6 +183,28 @@ void main() {
     expect(find.text('蓝牙控制已断开，恢复后才能读取盒子的网络状态。'), findsOneWidget);
   });
 
+  testWidgets('explains that Wi-Fi entries need BLE control while it is disconnected', (tester) async {
+    final repository = FakeProvisioningRepository(deviceInfo: _deviceInfo, networkStatus: _directApStatus);
+    addTearDown(repository.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: NetworkSettingsPage(repository: repository),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('手动输入 Wi-Fi'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wifi-needs-ble')), findsNothing);
+
+    repository.emitDisconnect();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('wifi-needs-ble')), findsOneWidget);
+    expect(find.text('手动输入 Wi-Fi'), findsNothing);
+    expect(find.text('停止盒子直连'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('loads Direct AP state and treats BLE loss as resumable', (
     tester,
   ) async {
@@ -287,6 +309,10 @@ void main() {
 
     await tap('手动输入 Wi-Fi');
     expect(formValues(), ['', '']);
+    // B6.1: the saved configuration names its target even when reuse is not
+    // available yet, and always states why.
+    expect(find.textContaining('盒子已保存配置：BirdLab-5G'), findsOneWidget);
+    expect(find.textContaining('免密复用的能力与命令尚未与板端确认'), findsOneWidget);
     await back();
 
     await tap('扫描 Wi-Fi 二维码');

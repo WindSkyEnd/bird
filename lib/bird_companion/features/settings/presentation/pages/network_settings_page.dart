@@ -425,6 +425,24 @@ class _NetworkSettingsPageState extends State<NetworkSettingsPage> with WidgetsB
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
+                if (_bleDisconnected)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.bluetooth_disabled_rounded, size: 18, color: AppColors.mutedInk),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Wi-Fi 设置需要蓝牙控制：请先在上方恢复当前盒子的蓝牙，再配置盒子要连接的 Wi-Fi。',
+                            key: ValueKey('wifi-needs-ble'),
+                            style: TextStyle(color: AppColors.mutedInk),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (!_bleDisconnected && !_recovering && state.phase != NetworkProvisioningPhase.stoppingDirectAp) ...[
                   if (_deviceInfo?.capabilities.wifiManual == true) _action('连接手机当前 Wi-Fi', Icons.wifi_rounded, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.currentPhone) : null),
                   if (_deviceInfo?.capabilities.wifiManual == true) _action('扫描 Wi-Fi 二维码', Icons.qr_code_scanner_rounded, _canOpenWifi ? () => _openWifiProvisioning(WifiSettingsAction.qr) : null),

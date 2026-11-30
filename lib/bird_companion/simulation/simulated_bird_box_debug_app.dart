@@ -220,6 +220,7 @@ class _SimulatedBirdBoxDebugAppState extends State<SimulatedBirdBoxDebugApp> {
       }
       return BirdCompanionScope(
         dependencies: dependencies,
+        provisioningRepository: _repository,
         child: MaterialApp(
           scaffoldMessengerKey: BirdFeedback.messengerKey,
           navigatorObservers: [BirdFeedbackNavigatorObserver()],

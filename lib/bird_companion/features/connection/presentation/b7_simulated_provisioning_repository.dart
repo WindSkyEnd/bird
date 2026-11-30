@@ -472,7 +472,7 @@ ProvisioningNetworkStatus _directApStatusFor(Uri baseUri, {String operationId = 
   busy: false,
   baseUri: baseUri,
   directAp: const DirectApSnapshot(ssid: 'BirdBox-B7B7B7B7', security: WifiSecurity.wpa2Personal, gatewayIpv4: '192.0.2.1', prefixLength: 24, clientCount: 1),
-  infrastructureSta: const InfrastructureStaSnapshot(saved: true),
+  infrastructureSta: const InfrastructureStaSnapshot(ssid: 'BirdLab-5G', saved: true),
   updatedAt: DateTime.utc(2026, 8, 27),
 );
 

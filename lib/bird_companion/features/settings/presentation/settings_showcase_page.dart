@@ -339,7 +339,7 @@ class _SettingsShowcasePageState extends State<SettingsShowcasePage> {
     _SettingsPage.copyBackup => CopyBackupSettingsPage(controller: _controller),
     _SettingsPage.storageTarget => StorageTargetPage(controller: _controller),
     _SettingsPage.networkSettings => NetworkSettingsPage(
-      repository: BirdCompanionScope.of(context).provisioningRepository,
+      repository: BirdCompanionScope.provisioningRepositoryOf(context),
       onProvisioningCompleted: BirdCompanionScope.of(context).completeProvisioning,
       deviceId: BirdCompanionScope.of(context).deviceSessionCubit.state.device?.id,
       recoverBleOnOpen: true,
