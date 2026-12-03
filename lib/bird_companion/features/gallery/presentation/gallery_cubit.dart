@@ -215,6 +215,7 @@ class GalleryCubit extends Cubit<GalleryState> {
   var _drainingChanges = false;
   var _closing = false;
   String? _boundDevice;
+  int? _displayedProjectVersion;
   String? _runningQueryKey;
   Future<void>? _runningRefresh;
   DateTime? _lastCompleteRefresh;
@@ -451,6 +452,15 @@ class GalleryCubit extends Cubit<GalleryState> {
         trace?.event('superseded');
         return;
       }
+      final version = p.projectVersion;
+      if (!p.fromCache && version != null) {
+        if (_pendingChanges.whereType<ProjectFilesChanged>().any((change) => change.version > version)) {
+          emit(state.copyWith(loading: false, filtering: false, resultComplete: false));
+          return;
+        }
+        _displayedProjectVersion = version;
+        trace?.event('project_snapshot_applied', {'version': version});
+      }
       _activeCancellation = null;
       if (p.resultComplete) {
         _reconnectQueued = false;
@@ -647,6 +657,7 @@ class GalleryCubit extends Cubit<GalleryState> {
     final device = _currentDevice;
     if (device == _boundDevice) return false;
     _boundDevice = device;
+    _displayedProjectVersion = null;
     _summaryEpoch++;
     _summaryRefresh = null;
     _summaryRefreshQueued = false;
@@ -672,6 +683,10 @@ class GalleryCubit extends Cubit<GalleryState> {
 
   void _handleDataChange(AppDataChange change) {
     if (_closing || isClosed) return;
+    if (change is ProjectFilesChanged) {
+      _bindCurrentDevice();
+      if (change.projectId != batchId || change.deviceId != _currentDevice || change.version <= (_displayedProjectVersion ?? -1)) return;
+    }
     if (change is RecognitionFactsChanged && (change.projectId != batchId || change.deviceId != _currentDevice)) return;
     if (change is AnalysisCompleted && (change.projectId != batchId || change.deviceId != _currentDevice)) return;
     if (change is ReviewDecisionChanged && ((_currentDevice != null && change.deviceId != _currentDevice) || (change.projectId != null && change.projectId != batchId))) {

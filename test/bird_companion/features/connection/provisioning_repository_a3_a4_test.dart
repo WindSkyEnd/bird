@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import 'package:aves/bird_companion/core/network/api_client.dart';
+import 'package:aves/bird_companion/core/storage/diagnostic_storage.dart';
 import 'package:aves/bird_companion/core/session/client_identity_store.dart';
 import 'package:aves/bird_companion/core/session/secure_session_store.dart';
 import 'package:aves/bird_companion/core/session/session_credential.dart';
@@ -39,6 +40,69 @@ const _scanRequest = '10000000-0000-4000-8000-000000000004';
 const _staRequest = '10000000-0000-4000-8000-000000000005';
 
 void main() {
+  test('saved Wi-Fi uses authorized wire commands and recovers a lost activation receipt by original request ID', () async {
+    final intents = _SavedStaIntents();
+    final first = await _Harness.create(savedStaReuse: true, savedStaIntents: intents);
+    addTearDown(first.close);
+    await first.connect();
+    await first.authorize();
+    first.ble.queueResponse(BleCommandType.listSavedStaConfigs, _event(ProvisioningEventType.savedStaConfigs, _apRequest, {
+      'schema_version': 1,
+      'list_revision': 'revision-1',
+      'profiles': [
+        for (final id in ['profile-a', 'profile-b']) {
+          'profile_id': id,
+          'profile_revision': 'revision-$id',
+          'ssid': 'same-name',
+          'security': 'wpa2',
+          'is_current': false,
+          'is_last_good': id == 'profile-a',
+          'reusable': true,
+          'unavailable_reason': null,
+          'last_success_at': null,
+        },
+      ],
+      'next_cursor': null,
+    }));
+    final profiles = await first.repository.listSavedStaProfiles();
+    expect(profiles.map((profile) => profile.id), ['profile-a', 'profile-b']);
+    first.ble.queueError(BleCommandType.activateSavedStaConfig, const ProvisioningException(code: ProvisioningErrorCode.bleCommandResponseTimeout, retryable: true));
+    await expectLater(first.repository.activateSavedStaProfile(profiles.last), throwsA(isA<ProvisioningException>()));
+    final activation = first.ble.requests.last;
+    expect(activation.requestId, _scanRequest);
+    expect(activation.payload.keys, unorderedEquals(['authorization', 'profile_id', 'expected_profile_revision']));
+    expect(activation.payload['profile_id'], 'profile-b');
+    expect(activation.payload['expected_profile_revision'], 'revision-profile-b');
+    expect(intents.values.values, [_scanRequest]);
+
+    final reopened = await _Harness.create(savedStaReuse: true, savedStaIntents: intents);
+    addTearDown(reopened.close);
+    await reopened.connect();
+    await reopened.authorize();
+    expect(reopened.repository.pendingSavedStaRequestId, _scanRequest);
+    Map<String, dynamic> result(String outcome) => {
+      'schema_version': 1,
+      'operation_id': 'saved-operation',
+      'activation_request_id': _scanRequest,
+      'profile_id': 'profile-b',
+      'activation_method': 'saved_config',
+      'terminal': true,
+      'outcome': outcome,
+      'recovery_outcome': 'not_needed',
+      'network_status': _staStatus(reopened.baseUri),
+    };
+    reopened.ble.queueResponse(BleCommandType.getSavedStaOperation, _event(ProvisioningEventType.savedStaOperation, _apRequest, result('succeeded')));
+    final operation = await reopened.repository.readSavedStaOperation(_scanRequest);
+    expect(operation.outcome, SavedStaOutcome.succeeded);
+    expect(reopened.ble.requests.last.payload['activation_request_id'], _scanRequest);
+    expect(reopened.ble.requests.last.payload['authorization'], isA<Map>());
+    reopened.ble.queueResponse(BleCommandType.cancelNetworkOperation, _event(ProvisioningEventType.savedStaOperation, _scanRequest, result('succeeded')));
+    await reopened.repository.cancelSavedStaOperation(operation.id);
+    expect(reopened.ble.requests.where((request) => request.type == BleCommandType.activateSavedStaConfig), isEmpty);
+    await reopened.repository.clearSavedStaRequest(_scanRequest);
+    expect(intents.values, isEmpty);
+  });
+
   group('F28 B1 saved AP mode reconciliation', () {
     for (final readable in [true, false]) {
       test('F28 B2 explicit manual rescue ${readable ? 'binds the actual association' : 'keeps public verification when SSID is unreadable'} without a selector', () async {
@@ -1024,6 +1088,8 @@ final class _Harness {
     DirectApProfileStore? profileStore,
     String bleDeviceId = _deviceId,
     Duration savedNetworkRefreshTimeout = const Duration(seconds: 10),
+    bool savedStaReuse = false,
+    DiagnosticStorage? savedStaIntents,
     Future<void> Function(String, Uri, ProvisioningNetworkMode, {CancelToken? cancelToken})? rememberAddress,
   }) async {
     final server = MockBoxServer(
@@ -1033,9 +1099,12 @@ final class _Harness {
     );
     final baseUri = await server.start();
     final client = ApiClient();
-    final deviceInfo = ProvisioningDeviceInfo.fromJson(
-      {..._fixture('ble-device-info.rc4.json'), 'device_id': bleDeviceId},
-    );
+    final infoFixture = _fixture('ble-device-info.rc4.json');
+    final deviceInfo = ProvisioningDeviceInfo.fromJson({
+      ...infoFixture,
+      'device_id': bleDeviceId,
+      if (savedStaReuse) 'capabilities': {...Map<String, dynamic>.from(infoFixture['capabilities'] as Map), 'sta_saved_config_reuse_v1': true},
+    });
     final networkStatus =
         ProvisioningEvent.fromJson(
               _fixture('ble-network-status.rc4.json'),
@@ -1065,6 +1134,7 @@ final class _Harness {
       directApProfileStore: profileStore,
       rememberDynamicAddress: rememberAddress,
       savedNetworkRefreshTimeout: savedNetworkRefreshTimeout,
+      savedStaIntents: savedStaIntents,
       healthApi: HealthApi(client),
       pairingApi: PairingApi(client),
       requestIds: _SequenceRequestIdFactory(const [
@@ -1230,6 +1300,23 @@ Map<String, dynamic> _fixture(String name) => Map<String, dynamic>.from(
       )
       as Map,
 );
+
+final class _SavedStaIntents implements DiagnosticStorage {
+  final values = <String, Object?>{};
+
+  @override
+  T? read<T>(String key) => values[key] as T?;
+
+  @override
+  Future<void> write(String key, Object? value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    values.remove(key);
+  }
+}
 
 final class _SequenceRequestIdFactory implements RequestIdFactory {
   _SequenceRequestIdFactory(this._values);

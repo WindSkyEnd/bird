@@ -91,6 +91,9 @@ class CopyJobRecovery extends ChangeNotifier {
 
   Future<void> _recover(String device) async {
     final listGeneration = _generation;
+    final activeQueries = repository;
+    if (activeQueries is ActiveCopyJobQuery) await _discoverActive(activeQueries as ActiveCopyJobQuery, device, listGeneration);
+    if (!canRead(device) || listGeneration != _generation) return;
     try {
       final page = await repository.listJobs();
       if (!canRead(device) || listGeneration != _generation) return;
@@ -141,6 +144,30 @@ class CopyJobRecovery extends ChangeNotifier {
       } catch (_) {
         // Retain the ID through network and local storage failures.
       }
+    }
+  }
+
+  Future<void> _discoverActive(ActiveCopyJobQuery queries, String device, int generation) async {
+    final cursors = <String>{};
+    String? cursor;
+    try {
+      do {
+        final page = await queries.listActiveJobs(cursor: cursor);
+        if (!canRead(device) || generation != _generation) return;
+        for (final item in page.items) {
+          if (item.isFollowChild || item.state.isTerminal) continue;
+          final detail = await readJob(device, item.copyJobId);
+          if (!canRead(device) || generation != _generation) return;
+          if (detail.origin == 'smart_follow' || detail.parentSessionId != null) {
+            _followChildren.add((device, detail.copyJobId));
+            continue;
+          }
+          await store.remember(device, detail.copyJobId, detail.state, stateVersion: detail.stateVersion);
+        }
+        cursor = page.hasMore ? page.nextCursor : null;
+      } while (cursor != null && cursors.add(cursor));
+    } catch (error) {
+      diagnostics?.record('active_task_discovery', '', deviceId: device, error: error);
     }
   }
 

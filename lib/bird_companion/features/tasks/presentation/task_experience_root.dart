@@ -54,6 +54,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
   bool _openingCopy = false;
   bool _openingHistory = false;
   bool _visible = false;
+  Timer? _copyDiscovery;
   int? _followDiscoveryGeneration;
   bool get _canAutoNavigate => mounted && _visible && !_openingTask && !_openingCopy && !_openingHistory && !_syncing && _controller?.acting != true && (ModalRoute.isCurrentOf(context) ?? true);
   bool _stillCompleted(String jobId) => _controller?.jobs.any((job) => job.id == jobId && job.state == BirdJobState.completed) == true;
@@ -62,6 +63,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _copyDiscovery = Timer.periodic(const Duration(seconds: 12), (_) => _discoverCopies());
   }
 
   @override
@@ -69,7 +71,16 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
     if (state == AppLifecycleState.resumed) {
       _followDiscoveryGeneration = null;
       _discoverFollow();
+      _discoverCopies();
     }
+  }
+
+  void _discoverCopies() {
+    if (!mounted || !_visible) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
+    unawaited(BirdCompanionScope.of(context).copyJobRecovery.recover());
   }
 
   void _discoverFollow() {
@@ -94,7 +105,10 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
   void didChangeDependencies() {
     super.didChangeDependencies();
     final visible = TickerMode.valuesOf(context).enabled;
-    if (visible && !_visible) _followDiscoveryGeneration = null;
+    if (visible && !_visible) {
+      _followDiscoveryGeneration = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _discoverCopies());
+    }
     _visible = visible;
     if (_controller != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _discoverFollow());
@@ -171,6 +185,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _copyDiscovery?.cancel();
     _controller?.removeListener(_discoverFollow);
     unawaited(_analysisSubscription?.cancel());
     unawaited(_copySubscription?.cancel());
@@ -295,6 +310,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
           return;
         case TaskType.copy:
           if (_openingCopy) return;
+          final sourceDeviceId = BirdCompanionScope.of(context).deviceSessionCubit.state.device?.id;
           final batchId = controller.activeBatchId?.trim();
           if (batchId == null || batchId.isEmpty) {
             throw StateError('There is no active project to copy');
@@ -314,7 +330,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
               if (!mounted) return;
               await Navigator.of(context).pushNamed<void>(
                 BirdRoutes.copyConfirmation,
-                arguments: CopyConfirmationArgs(batchId, enableSmartFollow: true),
+                arguments: CopyConfirmationArgs(batchId, scope: 'recognized_assets', enableSmartFollow: true, sourceDeviceId: sourceDeviceId),
               );
               await controller.refreshFromBox();
             } finally {
@@ -512,6 +528,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
       }
       if (!mounted) return;
     }
+    final sourceDeviceId = BirdCompanionScope.of(context).deviceSessionCubit.state.device?.id;
     final destination = refreshedTask.type == TaskType.aiAnalysis ? const TaskDestination.detail() : TaskDestinationResolver.resolve(refreshedTask, incrementalRecognition: recognition.snapshot(taskId) != null);
     switch (destination.kind) {
       case TaskDestinationKind.album:
@@ -556,7 +573,7 @@ class _TaskExperienceRootState extends State<TaskExperienceRoot> with WidgetsBin
                         batchId: sourceProjectId,
                         recognitionJobId: taskId,
                         onModeChanged: (_) {},
-                        onSnapshot: () => unawaited(Navigator.of(context).pushNamed<void>(BirdRoutes.copyConfirmation, arguments: CopyConfirmationArgs(sourceProjectId, scope: 'recognized_assets'))),
+                        onSnapshot: () => unawaited(Navigator.of(context).pushNamed<void>(BirdRoutes.copyConfirmation, arguments: CopyConfirmationArgs(sourceProjectId, scope: 'recognized_assets', sourceDeviceId: sourceDeviceId))),
                         onOpenRecognition: () => controller.refreshJobDetail(taskId),
                       ),
                   ],

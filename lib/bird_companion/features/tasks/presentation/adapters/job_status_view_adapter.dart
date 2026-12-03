@@ -64,6 +64,7 @@ abstract final class JobStatusViewAdapter {
       failedCount: job.failedCount,
       pendingReviewCount: job.pendingReviewCount,
       pendingCancellation: job.pendingCancellation,
+      roundStopping: job.roundStopping,
       failureReason: job.errorMessage == null && job.errorCode == null
           ? null
           : UserMessageMapper.fromJobFailure(
@@ -107,7 +108,7 @@ abstract final class JobStatusViewAdapter {
   }
 
   static Set<TaskAction> _actions(BirdJobStatus job) => {
-    if (!job.isPhotoPreparation) ...job.availableActions.map(_action).whereType<TaskAction>(),
+    if (!job.isPhotoPreparation) ...job.availableActions.where((action) => action != 'cancel' || job.canCancelInCurrentPhase).map(_action).whereType<TaskAction>(),
     // Log export is a separate read-only diagnostics endpoint and is not part
     // of the box task-control available_actions contract.
     TaskAction.exportLog,

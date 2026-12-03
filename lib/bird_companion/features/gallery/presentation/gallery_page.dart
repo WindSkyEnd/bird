@@ -252,8 +252,11 @@ class _GalleryView extends StatelessWidget {
     final dependencies = BirdCompanionScope.of(context);
     final gallery = context.read<GalleryCubit>();
     final query = gallery.state.query;
-    if (query.keepState != 'keep') return CopyConfirmationArgs(batchId, filter: query.toCopyFilterV1());
     final device = dependencies.deviceSessionCubit.state.device;
+    if (query.keepState != 'keep') {
+      final filter = query.toCopyFilterV1();
+      return CopyConfirmationArgs(batchId, scope: filter == null ? null : 'filtered_assets', filter: filter, sourceDeviceId: device?.id);
+    }
     final signature = query.toJson().toString();
     final selection = await createRetainedCopySelection(
       batchId: batchId,
@@ -267,7 +270,7 @@ class _GalleryView extends StatelessWidget {
           dependencies.deviceSessionCubit.state.device?.baseUri == device?.baseUri &&
           gallery.state.query.toJson().toString() == signature,
     );
-    return CopyConfirmationArgs(batchId, scope: 'selected_assets', selectionId: selection.selectionId, selectionPhotoCount: selection.assetCount, selectionDiscardedCount: 0);
+    return CopyConfirmationArgs(batchId, scope: 'selected_assets', selectionId: selection.selectionId, selectionPhotoCount: selection.assetCount, selectionDiscardedCount: 0, sourceDeviceId: device?.id);
   }
 
   Future<void> _openFilteredCopy(BuildContext context) => guardBirdNavigation<void>(context, () async {
@@ -816,6 +819,7 @@ class _SelectionActionPanelState extends State<_SelectionActionPanel> {
         0,
         (max, photo) => photo.version != null && photo.version! > max ? photo.version! : max,
       );
+      final deviceId = dependencies.deviceSessionCubit.state.device?.id;
       final selectedAssetIds = selectedPhotos.map((photo) => photo.assetId ?? photo.id).toSet().toList(growable: false);
       final snapshot = await dependencies.copyRepository.createSelection(
         widget.batchId,
@@ -838,6 +842,7 @@ class _SelectionActionPanelState extends State<_SelectionActionPanel> {
             selectionId: snapshot.selectionId,
             selectionPhotoCount: snapshot.assetCount,
             selectionDiscardedCount: discardedCount,
+            sourceDeviceId: deviceId,
             filter: galleryState.query.toCopyFilterV1(),
           ),
         ),

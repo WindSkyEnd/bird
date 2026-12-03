@@ -801,8 +801,10 @@ public final class BirdBoxBleBridgeTest {
         platform.receiver.onReceive(app, new Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
                 .putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-                .putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)); drain();
+                .putExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_BONDING)
+                .putExtra("android.bluetooth.device.extra.REASON", 2)); drain();
         pairing.failed("bond_rejected");
+        assertEquals("android_bond_reason=2", lastEvent("bond_state_changed").get("sanitizedMessage"));
     }
 
     /** BLE1019 R1: the controlled release completes only after the real disconnect callback. */

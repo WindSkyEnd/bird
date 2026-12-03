@@ -11,6 +11,7 @@ import 'package:aves/bird_companion/features/connection/domain/provisioning_mode
 import 'package:aves/bird_companion/features/connection/domain/provisioning_repository.dart';
 import 'package:aves/bird_companion/features/connection/domain/sta_network_reuse.dart';
 import 'package:aves/bird_companion/features/connection/domain/wifi_qr_credentials.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 enum NetworkProvisioningPhase {
@@ -175,6 +176,12 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   }
 
   final ProvisioningRepository _repository;
+  int? _savedStaGeneration;
+  String? _savedStaHandoffId;
+
+  SavedStaRepository? get _savedSta => state.capabilities?.staSavedConfigReuse == true && _repository is SavedStaRepository ? _repository as SavedStaRepository : null;
+  bool get canUseSavedSta => _savedSta != null;
+  bool get hasPendingSavedSta => _savedSta?.pendingSavedStaRequestId != null;
   InfrastructureStaSnapshot? get savedStaSnapshot => _repository is ProvisioningEndpointSnapshot ? (_repository as ProvisioningEndpointSnapshot).lastNetworkSnapshot?.infrastructureSta : null;
   final Duration wifiScanTimeout;
   final Duration statusReadTimeout;
@@ -431,6 +438,14 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
     if (pending != null) _finishResume(pending);
     _stopStaReconciliation();
     _stopStopReconciliation();
+    final repository = _repository;
+    if (handoffDirectAp && verifyBusiness && cancelToken == null && info.capabilities.staSavedConfigReuse &&
+        repository is SavedStaRepository && (repository as SavedStaRepository).pendingSavedStaRequestId != null) {
+      _resume = null;
+      _clearScanAccumulator();
+      emit(NetworkProvisioningState(trustedDeviceId: info.deviceId, capabilities: info.capabilities));
+      return resumeSavedSta();
+    }
     final generation = ++_generation;
     final previous = state;
     final request = _resume = _NetworkResume(info, generation, handoffDirectAp, verifyBusiness, cancelToken, previous);
@@ -674,6 +689,12 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   void acceptVerifiedHandoff(ProvisioningCompletion completion, String operationId) {
     if (isClosed || state.trustedDeviceId != completion.deviceId || state.activeOperationId != operationId) return;
     emit(state.copyWith(phase: NetworkProvisioningPhase.success, baseUri: completion.baseUri, confirmedMode: completion.networkMode, clearError: true));
+    final repository = _savedSta;
+    final pendingRequest = repository?.pendingSavedStaRequestId;
+    if (_savedStaHandoffId == operationId && repository != null && pendingRequest != null) {
+      _savedStaHandoffId = null;
+      unawaited(repository.clearSavedStaRequest(pendingRequest).catchError((Object error) => _trace('saved_sta_intent_clear_failed', error: error)));
+    }
   }
 
   void _stopStopReconciliation() {
@@ -1057,6 +1078,136 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
     }
   }
 
+  Future<List<SavedStaProfile>> savedStaProfiles() => _savedSta?.listSavedStaProfiles() ?? Future.error(const NetworkStatusConfirmationException());
+
+  Future<void> activateSavedSta(SavedStaProfile profile) => _runSavedSta(profile: profile);
+
+  Future<void> resumeSavedSta() => _runSavedSta();
+
+  Future<void> _runSavedSta({SavedStaProfile? profile}) async {
+    final repository = _savedSta;
+    if (repository == null || isClosed || networkOperationBusy || directApHandoff?.state.active == true) return;
+    final previous = repository.pendingSavedStaRequestId;
+    if (profile == null && previous == null) return;
+    final generation = ++_generation;
+    final deviceId = state.trustedDeviceId;
+    bool current() => !isClosed && generation == _generation && state.trustedDeviceId == deviceId;
+    _savedStaGeneration = generation;
+    _beginIntent('saved_sta_intent_started');
+    emit(state.copyWith(
+      phase: NetworkProvisioningPhase.configuringSta,
+      operationState: NetworkOperationState.connectingSta,
+      clearFailureOrigin: true,
+      clearOperation: true,
+      clearConfirmedMode: true,
+      clearBaseUri: true,
+      clearError: true,
+      canCancel: false,
+    ));
+    try {
+      String? acceptedId;
+      if (previous == null) {
+        try {
+          final accepted = await repository.activateSavedStaProfile(profile!);
+          if (!current()) return;
+          acceptedId = accepted.operationId;
+          emit(state.copyWith(activeOperationId: acceptedId, canCancel: true));
+        } catch (error) {
+          if (!current()) return;
+          _trace('saved_sta_ack_unavailable', error: error);
+          if (repository.pendingSavedStaRequestId == null) rethrow;
+        }
+      }
+      final requestId = previous ?? repository.pendingSavedStaRequestId;
+      if (requestId == null) throw const NetworkStatusConfirmationException();
+      final elapsed = Stopwatch()..start();
+      Object? lastReadError;
+      while (current() && elapsed.elapsed < const Duration(seconds: 90)) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle != null && lifecycle != AppLifecycleState.resumed) break;
+        SavedStaOperation? operation;
+        try {
+          operation = await repository.readSavedStaOperation(requestId).timeout(statusReadTimeout);
+          lastReadError = null;
+        } catch (error) {
+          if (!current()) return;
+          lastReadError = error;
+          _trace('saved_sta_status_unavailable', error: error);
+        }
+        if (!current()) return;
+        if (operation != null) {
+          if ((acceptedId != null && operation.id != acceptedId) || (profile != null && operation.profileId != profile.id)) throw const NetworkStatusConfirmationException();
+          acceptedId = operation.id;
+          emit(_observed(state, operation.networkStatus).copyWith(
+            activeOperationId: operation.id,
+            canCancel: operation.outcome == null && _cancellingOperationId != operation.id,
+          ));
+          if (operation.outcome != null && (operation.outcome != SavedStaOutcome.succeeded || !operation.networkStatus.busy)) {
+            await _finishSavedSta(repository, operation, current);
+            return;
+          }
+        }
+        await Future<void>.delayed(pollInterval);
+      }
+      if (!current()) return;
+      if (elapsed.elapsed >= const Duration(seconds: 90) && lastReadError is ProvisioningException && lastReadError.code == ProvisioningErrorCode.savedStaOperationNotFound) {
+        final status = await _repository.getNetworkStatus().timeout(statusReadTimeout);
+        if (!current()) return;
+        emit(_observed(state, status));
+        if (!status.busy) {
+          await repository.clearSavedStaRequest(requestId);
+          throw lastReadError;
+        }
+      }
+      throw const NetworkStatusConfirmationException();
+    } catch (error) {
+      if (!current()) return;
+      _trace('saved_sta_confirmation_failed', error: error);
+      emit(state.copyWith(phase: NetworkProvisioningPhase.failure, error: _safePresentationError(error), canCancel: false));
+    } finally {
+      if (_savedStaGeneration == generation) {
+        _savedStaGeneration = null;
+        _cancellingOperationId = null;
+        if (current() && state.phase != NetworkProvisioningPhase.confirmingNetwork) _endIntent();
+      }
+    }
+  }
+
+  Future<void> _finishSavedSta(SavedStaRepository repository, SavedStaOperation operation, bool Function() current) async {
+    final status = operation.networkStatus;
+    _trace('saved_sta_terminal', fields: {'operation_id': operation.id, 'operation_state': operation.outcome?.name, 'recovery_outcome': operation.recoveryOutcome});
+    if (operation.outcome != SavedStaOutcome.succeeded) {
+      await repository.clearSavedStaRequest(operation.requestId);
+      if (!current()) return;
+      final cancelled = operation.outcome == SavedStaOutcome.cancelled;
+      emit(state.copyWith(
+        phase: cancelled ? NetworkProvisioningPhase.cancelled : NetworkProvisioningPhase.failure,
+        error: cancelled ? null : operation.targetError ?? const NetworkOperationFailedException(),
+        canCancel: false,
+      ));
+      return;
+    }
+    if (status.busy || status.activeMode != ProvisioningNetworkMode.infrastructureSta || status.operationState != NetworkOperationState.staConnected || status.baseUri == null) {
+      throw const NetworkStatusConfirmationException();
+    }
+    if (status.operationId != operation.id) {
+      final profiles = await repository.listSavedStaProfiles().timeout(statusReadTimeout);
+      if (!current()) return;
+      if (!profiles.any((profile) => profile.id == operation.profileId && profile.current)) throw const NetworkStatusConfirmationException();
+    }
+    if (directApHandoff != null) {
+      if (current()) {
+        _savedStaHandoffId = operation.id;
+        _staReady(status.baseUri!, operation.id);
+      }
+      return;
+    }
+    await _verifyResumedTerminal(status);
+    if (!current()) return;
+    await repository.clearSavedStaRequest(operation.requestId);
+    if (current()) emit(state.copyWith(phase: NetworkProvisioningPhase.success, baseUri: status.baseUri, confirmedMode: status.activeMode, canCancel: false, clearError: true));
+  }
+
   Future<void> submitWifiQrCredentials(WifiQrCredentials credentials) => submitStaConfiguration(credentials.toStaNetworkConfiguration());
 
   /// Continues on the network the box already reports.
@@ -1199,6 +1350,19 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   Future<void> cancelActiveOperation() async {
     final operationId = state.activeOperationId;
     if (!state.canCancel || operationId == null) return;
+    if (_savedStaGeneration == _generation) {
+      _cancellingOperationId = operationId;
+      emit(state.copyWith(canCancel: false));
+      try {
+        await _savedSta!.cancelSavedStaOperation(operationId);
+      } catch (error) {
+        if (!isClosed && _savedStaGeneration == _generation) {
+          _cancellingOperationId = null;
+          _trace('saved_sta_cancel_unconfirmed', error: error);
+        }
+      }
+      return;
+    }
     final resume = _resume;
     final wasResumed = resume != null && _resumeCurrent(resume);
     final generation = ++_generation;
@@ -1274,6 +1438,7 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   void _onEvent(ProvisioningEvent event) {
     if (isClosed || event.deviceId != state.trustedDeviceId) return;
     _trace('network_event_received', fields: {'request_id': event.requestId, 'received_operation_id': event.operationId, 'event_type': event.type.wireValue});
+    if (_savedStaGeneration == _generation || (_savedStaHandoffId != null && state.activeOperationId == _savedStaHandoffId)) return;
     if (_resume != null && _resumeCurrent(_resume!)) return; // Status polling owns resumed operations.
     final eventOperationId = event.operationId;
     if (eventOperationId != null && eventOperationId != state.activeOperationId) {
@@ -1611,6 +1776,7 @@ final class NetworkProvisioningCubit extends Cubit<NetworkProvisioningState> {
   }
 
   void _onEventError(Object error, StackTrace stackTrace) {
+    if (_savedStaGeneration == _generation) return;
     if (isClosed || state.trustedDeviceId == null) return;
     if (_cancellingOperationId != null) return;
     _trace('network_transport_error', error: error, stack: stackTrace);

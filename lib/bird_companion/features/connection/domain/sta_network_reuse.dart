@@ -53,6 +53,9 @@ final class StaSavedReuseOption {
   final String reason;
   final String? ssid;
 
+  static const catalog = StaSavedReuseOption._(available: true, reason: '可在盒子已保存的配置中选择 Wi-Fi，无需再次输入密码。');
+  static const pending = StaSavedReuseOption._(available: true, reason: '上次免密连接的结果待确认。');
+
   static const noSnapshot = StaSavedReuseOption._(
     available: false,
     reason: '尚未读取盒子保存的网络配置。',

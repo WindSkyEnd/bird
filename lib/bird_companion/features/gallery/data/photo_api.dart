@@ -39,7 +39,7 @@ class PhotoApi {
     final started = timing?.elapsedUs ?? 0;
     late final Map<String, dynamic> data;
     try {
-      data = await _client.get(ApiEndpoints.photos.replaceFirst('{batchId}', batchId), queryParameters: q.parameters);
+      data = await _client.get(ApiEndpoints.photos.replaceFirst('{batchId}', Uri.encodeComponent(batchId)), queryParameters: q.parameters);
     } catch (_) {
       if (timing != null) {
         timing.event('page_request_failed', {'request': request!, 'duration_us': timing.elapsedUs - started});
@@ -60,6 +60,7 @@ class PhotoApi {
       items: items,
       hasMore: data['has_more'] == true,
       nextCursor: data['next_cursor']?.toString(),
+      projectVersion: ProtocolValidation.optionalNonNegativeInt(data, 'version'),
     );
   }
 

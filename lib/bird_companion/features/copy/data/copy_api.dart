@@ -22,6 +22,8 @@ class CopyApi {
   final _atomicActiveIntents = <String, String>{};
   final Map<String, StorageDeviceSummary> _deviceCache = {};
   int _deviceReadGeneration = 0;
+  int? _activeFilterGeneration;
+  Future<bool>? _activeFilter;
 
   static const _protocolHeader = {
     'X-BirdBox-Protocol': 'birdbox-copy-v1',
@@ -312,11 +314,40 @@ class CopyApi {
   // capabilities() 沿用上方 rc3 契约实现（copy_models.dart 的 CopyCapabilities）。
 
   /// GET copy-jobs —— 任务列表（契约未冻结，容错分页）。
-  Future<CopyJobPage> listJobs({String? cursor}) async {
+  Future<CopyJobPage> listActiveJobs({String? cursor}) async {
+    final generation = _c.sessionGeneration;
+    if (_activeFilterGeneration != generation) {
+      _activeFilterGeneration = generation;
+      _activeFilter = null;
+    }
+    Future<bool> readCapability() async {
+      try {
+        return (await _c.get('/api/v1/feedback-capabilities'))['copy_active_filter'] == true;
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+        return false;
+      }
+    }
+
+    final capability = _activeFilter ??= readCapability();
+    late final bool supported;
+    try {
+      supported = await capability;
+    } catch (_) {
+      if (identical(_activeFilter, capability)) _activeFilter = null;
+      rethrow;
+    }
+    if (generation != _c.sessionGeneration) throw StateError('盒子连接已变化');
+    final page = await listJobs(cursor: cursor, activeOnly: supported);
+    return supported ? page : CopyJobPage(items: page.items, hasMore: false);
+  }
+
+  Future<CopyJobPage> listJobs({String? cursor, bool activeOnly = false}) async {
     final raw = await _c.get(
       ApiEndpoints.copyJobs,
       queryParameters: {
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+        if (activeOnly) 'state': 'active',
       },
       headers: _protocolHeader,
     );

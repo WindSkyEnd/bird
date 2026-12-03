@@ -136,7 +136,7 @@ class TaskDetailPage extends StatelessWidget {
             ),
             const SizedBox(height: 13),
             if (task.pendingCancellation)
-              const Text('取消待确认', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
+              Text(task.roundStopping ? '正在停止本轮处理' : '取消待确认', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
             else if (task.waitingForImport)
               const Text('等待导入完成', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))
             else if (task.isFinishing)
@@ -563,7 +563,7 @@ class TaskDetailPage extends StatelessWidget {
   }
 
   String _stateLabel(TaskSummary task) => task.pendingCancellation
-      ? '正在停止'
+      ? (task.roundStopping ? '正在停止' : '待确认')
       : task.waitingForImport
       ? '等待导入完成'
       : task.isFinishing

@@ -1,6 +1,7 @@
 import 'package:aves/bird_companion/core/models/job_models.dart';
 import 'package:aves/bird_companion/core/models/protocol_validation.dart';
 import 'package:aves/bird_companion/core/network/api_client.dart';
+import 'package:aves/bird_companion/core/network/api_exception.dart';
 import 'package:aves/bird_companion/core/network/api_endpoints.dart';
 import 'package:aves/bird_companion/features/jobs/domain/job_failure.dart';
 import 'package:aves/bird_companion/features/jobs/domain/job_create_requests.dart';
@@ -9,10 +10,82 @@ import 'package:aves/bird_companion/features/jobs/domain/job_page.dart';
 import 'package:aves/bird_companion/features/jobs/data/job_read_diagnostics.dart';
 import 'package:aves/bird_companion/features/jobs/domain/import_analysis_models.dart';
 
+enum _RoundStopStatus { finished, stopping, unconfirmed }
+
 class JobApi {
   JobApi(this._c, {this.diagnostics});
   final ApiClient _c;
   final JobReadDiagnostics? diagnostics;
+  int? _roundGeneration;
+  Future<bool>? _roundCapability;
+  final _roundReads = <(String, int?), Future<_RoundStopStatus>>{};
+  final _roundFinished = <(String, int?)>{};
+
+  Future<BirdJobStatus> _withRoundStatus(BirdJobStatus job) async {
+    if (job.type != BirdJobType.analysis || job.state != BirdJobState.cancelled) return job;
+    final generation = _c.sessionGeneration;
+    if (_roundGeneration != generation) {
+      _roundGeneration = generation;
+      _roundCapability = null;
+      _roundReads.clear();
+      _roundFinished.clear();
+    }
+    final key = (job.id, job.version);
+    if (_roundFinished.contains(key)) return job;
+    final read = _roundReads.putIfAbsent(key, () => _readRoundStatus(job.id, generation));
+    try {
+      final status = await read;
+      if (status == _RoundStopStatus.finished) {
+        if (generation == _c.sessionGeneration) _roundFinished.add(key);
+        return job;
+      }
+      return BirdJobStatus.fromJson({
+        ...job.toJson(),
+        'pending_cancellation': true,
+        'round_stopping': status == _RoundStopStatus.stopping,
+        'available_actions': const <String>[],
+      });
+    } finally {
+      if (identical(_roundReads[key], read)) _roundReads.removeWhere((entry, _) => entry == key);
+    }
+  }
+
+  Future<bool> _supportsRoundStatus() async {
+    try {
+      final data = await _c.get('/api/v1/feedback-capabilities');
+      return data['round_cancellation'] == true;
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+      return false;
+    }
+  }
+
+  Future<_RoundStopStatus> _readRoundStatus(String jobId, int generation) async {
+    final capability = _roundCapability ??= _supportsRoundStatus();
+    try {
+      final supported = await capability;
+      if (generation != _c.sessionGeneration) return _RoundStopStatus.unconfirmed;
+      if (!supported) return _RoundStopStatus.finished;
+    } catch (_) {
+      if (identical(_roundCapability, capability)) _roundCapability = null;
+      return _RoundStopStatus.unconfirmed;
+    }
+    try {
+      final path = ApiEndpoints.jobDetail.replaceFirst('{jobId}', Uri.encodeComponent(jobId));
+      final data = await _c.get('$path/round-cancellation');
+      if (generation != _c.sessionGeneration) return _RoundStopStatus.unconfirmed;
+      if (data.isEmpty) return _RoundStopStatus.finished;
+      if (data['analysis_job_id'] != jobId || data['contract_version'] != 'round-cancellation-v1') return _RoundStopStatus.unconfirmed;
+      return switch (data['state']) {
+        'stopping' => _RoundStopStatus.stopping,
+        'cancelled' => _RoundStopStatus.finished,
+        _ => _RoundStopStatus.unconfirmed,
+      };
+    } catch (_) {
+      // The persisted job status alone cannot confirm the safe write boundary.
+      return _RoundStopStatus.unconfirmed;
+    }
+  }
   Future<JobPage> page({
     String? cursor,
     int pageSize = 50,
@@ -29,8 +102,13 @@ class JobApi {
         if (type?.isNotEmpty == true) 'type': type,
       },
     );
+    final items = (d['items'] as List? ?? const []).whereType<Map>().map((x) => BirdJobStatus.fromJson(Map<String, dynamic>.from(x))).toList(growable: false);
+    final checked = <BirdJobStatus>[];
+    for (var start = 0; start < items.length; start += 6) {
+      checked.addAll(await Future.wait(items.skip(start).take(6).map(_withRoundStatus)));
+    }
     return JobPage(
-      items: (d['items'] as List? ?? const []).whereType<Map>().map((x) => BirdJobStatus.fromJson(Map<String, dynamic>.from(x))).toList(),
+      items: checked,
       hasMore: d['has_more'] == true,
       nextCursor: _cursor(d['next_cursor']),
     );
@@ -44,7 +122,7 @@ class JobApi {
       raw = await _c.get(ApiEndpoints.jobDetail.replaceFirst('{jobId}', Uri.encodeComponent(id)));
       final job = BirdJobStatus.fromJson(raw);
       if (job.id != id) throw const ProtocolCompatibilityException('job_id', '返回的任务与请求不一致');
-      return job;
+      return await _withRoundStatus(job);
     } catch (error) {
       failure = error;
       rethrow;
@@ -75,7 +153,8 @@ class JobApi {
 
   Future<ImportStartResult> importWorkflow(String project) async {
     _validateId(project, 'projectId');
-    return ImportStartResult.fromSnapshot(await _c.get(ApiEndpoints.importAnalysisStatus(project)), projectId: project);
+    final result = ImportStartResult.fromSnapshot(await _c.get(ApiEndpoints.importAnalysisStatus(project)), projectId: project);
+    return ImportStartResult(workflow: result.workflow, importJob: result.importJob, analysisJob: await _withRoundStatus(result.analysisJob));
   }
 
   Future<BirdJobStatus> controlWorkflowJob(String id, String action, int version, String key) async {
@@ -83,7 +162,7 @@ class JobApi {
     if (!jobControlActions.contains(action) || version < 0 || key.isEmpty) throw ArgumentError('无效任务动作');
     final job = BirdJobStatus.fromJson(await _c.post(ApiEndpoints.taskControl.replaceFirst('{jobId}', Uri.encodeComponent(id)), data: {'action': action, 'version': version}, idempotencyKey: key));
     if (job.id != id) throw const ProtocolCompatibilityException('job_id', '动作返回了其他任务');
-    return job;
+    return action == 'cancel' ? _withRoundStatus(job) : job;
   }
 
   Future<BirdJobStatus> createAnalysis(
@@ -138,8 +217,10 @@ class JobApi {
         .post(
           ApiEndpoints.taskControl.replaceFirst('{jobId}', id),
           data: {'action': action, 'version': version},
+          idempotencyKey: action == 'cancel' ? 'cancel-$id-$version' : null,
         )
-        .then(BirdJobStatus.fromJson);
+        .then(BirdJobStatus.fromJson)
+        .then((job) => action == 'cancel' ? _withRoundStatus(job) : job);
   }
 
   Future<JobReport> report(String id) async {

@@ -75,6 +75,7 @@ class TaskSummary {
     this.updatedAt,
     this.photoPreparation = false,
     this.pendingCancellation = false,
+    this.roundStopping = false,
     this.availableActions = const {},
   });
 
@@ -100,6 +101,7 @@ class TaskSummary {
   final DateTime? updatedAt;
   final bool photoPreparation;
   final bool pendingCancellation;
+  final bool roundStopping;
   bool get waitingForImport => workflowStage == 'waiting_import' && state == TaskRunState.queued;
   bool get isFinishing => state == TaskRunState.running && (workflowStage == 'finalizing' || progressPercent >= 100);
   String get etaLabel => waitingForImport
@@ -165,6 +167,7 @@ class TaskSummary {
     updatedAt: updatedAt,
     photoPreparation: photoPreparation,
     pendingCancellation: pendingCancellation ?? this.pendingCancellation,
+    roundStopping: roundStopping,
     availableActions: availableActions ?? this.availableActions,
   );
 }

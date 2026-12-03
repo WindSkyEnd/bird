@@ -249,24 +249,20 @@ class _StaNetworkFormState extends State<StaNetworkForm> {
           ),
         ] else if (widget.initialHint != null)
           Text(widget.initialHint!, key: const ValueKey('wifi-prefill-hint')),
-        if (widget.savedNetwork?.saved == true && !_currentIsSaved) ...[
+        if (widget.savedNetwork?.saved == true && !_currentIsSaved)
           Text('盒子已保存配置：${widget.savedNetwork!.ssid ?? '未返回名称'}（盒子记录，不代表手机当前连接）', key: const ValueKey('wifi-box-saved')),
-          if (widget.savedReuse != null) ...[
-            Text(widget.savedReuse!.reason, key: const ValueKey('wifi-reuse-reason')),
-            if (widget.savedReuse!.available && widget.onReuseSavedNetwork != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('wifi-reuse-saved'),
-                  onPressed: widget.onReuseSavedNetwork,
-                  icon: const Icon(Icons.restore_rounded),
-                  label: const Text('复用保存的网络'),
-                ),
-              ),
-          ],
-          const SizedBox(height: AppSpacing.sm),
-        ] else if (widget.savedNetwork != null && widget.savedReuse != null && !_currentIsSaved) ...[
+        if (widget.savedReuse != null && (widget.savedReuse!.available || !_currentIsSaved)) ...[
           Text(widget.savedReuse!.reason, key: const ValueKey('wifi-reuse-reason')),
+          if (widget.savedReuse!.available && widget.onReuseSavedNetwork != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('wifi-reuse-saved'),
+                onPressed: widget.onReuseSavedNetwork,
+                icon: const Icon(Icons.restore_rounded),
+                label: const Text('复用保存的网络'),
+              ),
+            ),
           const SizedBox(height: AppSpacing.sm),
         ],
         if (_networkKind == StaNetworkKind.thisPhoneHotspot) ...[

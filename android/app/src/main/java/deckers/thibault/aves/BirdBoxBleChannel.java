@@ -62,6 +62,8 @@ public final class BirdBoxBleChannel implements MethodChannel.MethodCallHandler 
     private static final String NOTIFICATION_CHANNEL = "bird_companion/birdbox_ble/notifications";
     private static final String DISCONNECT_CHANNEL = "bird_companion/birdbox_ble/disconnects";
     private static final String DIAGNOSTIC_CHANNEL = "bird_companion/birdbox_ble/diagnostics";
+    // Optional Android bond broadcast diagnostic. This value is not a GATT status.
+    private static final String EXTRA_BOND_FAILURE_REASON = "android.bluetooth.device.extra.REASON";
     private static final int PERMISSION_REQUEST_CODE = 6204;
     // ATT error 0x0c is not exposed as a BluetoothGatt constant on all SDKs.
     static final int GATT_INSUFFICIENT_ENCRYPTION_KEY_SIZE = 0x0c;
@@ -1942,12 +1944,17 @@ public final class BirdBoxBleChannel implements MethodChannel.MethodCallHandler 
                         : intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                 final int state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR);
                 final int previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR);
+                final int bondReason = state == BluetoothDevice.BOND_NONE
+                        ? intent.getIntExtra(EXTRA_BOND_FAILURE_REASON, BluetoothDevice.ERROR) : BluetoothDevice.ERROR;
                 mainHandler.post(() -> {
                     if (!pairingCoordinator.owns(owner) || connection != connectionGeneration
                             || !request.equals(activeSecurityRequestId) || changed == null || !device.equals(changed)) return;
                     previousBondState = bondStateName(previous);
                     emitDiagnostic("bond_state_changed", "preparePairing", -1, null,
-                            bondStateName(previous) + "_to_" + bondStateName(state));
+                            bondStateName(previous) + "_to_" + bondStateName(state), null,
+                            state == BluetoothDevice.BOND_NONE
+                                    ? (bondReason >= 0 ? "android_bond_reason=" + bondReason : "android_bond_reason=unavailable")
+                                    : null);
                     // Protected system broadcast plus actual state prevents stale transitions.
                     try {
                         if (platform.bondState(changed) != state) return;

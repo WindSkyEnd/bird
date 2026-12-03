@@ -9,6 +9,7 @@ import 'package:aves/bird_companion/core/data/app_data_change_bus.dart';
 import 'package:aves/bird_companion/features/jobs/domain/job_failure.dart';
 import 'package:aves/bird_companion/features/jobs/domain/job_report.dart';
 import 'package:aves/bird_companion/features/jobs/domain/job_repository.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class JobDetailState {
@@ -203,7 +204,11 @@ class JobDetailCubit extends Cubit<JobDetailState> {
       return;
     }
     final wireAction = action == 'retry' ? 'retry_failed' : action;
-    if (!jobControlActions.contains(wireAction) || !current.allowsControl(wireAction)) {
+    if (wireAction == 'cancel' && current.pendingCancellation && current.isTerminal) {
+      await load();
+      return;
+    }
+    if (!jobControlActions.contains(wireAction) || (wireAction == 'cancel' ? !current.canCancelInCurrentPhase : !current.allowsControl(wireAction))) {
       emit(
         state.copyWith(
           error: StateError('$wireAction is unavailable for $jobId'),
@@ -238,11 +243,12 @@ class JobDetailCubit extends Cubit<JobDetailState> {
         emit(state.copyWith(job: accepted, report: outcome.report, clearReport: outcome.report == null, failures: outcome.failures));
       }
       _refreshCoordinator?.requestRefresh();
+      _configurePolling(accepted);
       _dataChanges?.publish({AppDataResource.jobs, AppDataResource.device}, reason: 'job_$action');
       emit(
         state.copyWith(
           controlling: false,
-          message: '任务已${_actionLabel(action)}。',
+          message: accepted.pendingCancellation ? '本轮停止结果待确认。' : '任务已${_actionLabel(action)}。',
         ),
       );
     } catch (error) {
@@ -304,6 +310,10 @@ class JobDetailCubit extends Cubit<JobDetailState> {
       final payload = raw is Map ? Map<String, dynamic>.from(raw) : event.payload;
       final update = BirdJobStatus.fromJson(payload);
       if (update.id.isEmpty || update.id != jobId) return;
+      if (update.type == BirdJobType.analysis && update.state == BirdJobState.cancelled) {
+        unawaited(load());
+        return;
+      }
       final current = state.job;
       // 事件可能乱序/重放；旧版本不得覆盖已经读到的新快照。
       if (current != null && !update.canReplace(current)) return;
@@ -349,10 +359,18 @@ class JobDetailCubit extends Cubit<JobDetailState> {
     );
   }
 
-  bool _isTerminal(BirdJobStatus job) => job.state == BirdJobState.completed || job.state == BirdJobState.failed || job.state == BirdJobState.cancelled;
+  bool _isTerminal(BirdJobStatus job) => job.isTerminal && !job.pendingCancellation;
 
   void _configurePolling(BirdJobStatus job) {
     _pollTimer?.cancel();
+    final recent = DateTime.now().subtract(const Duration(seconds: 90));
+    if (job.pendingCancellation && (job.finishedAt ?? job.updatedAt)?.isAfter(recent) == true) {
+      _pollTimer = Timer(const Duration(seconds: 3), () {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle == null || lifecycle == AppLifecycleState.resumed) unawaited(load());
+      });
+      return;
+    }
     // 排队任务也会离开 queued；WS 不可用时必须继续轮询，不能只盯 running。
     if ((job.state == BirdJobState.running || job.state == BirdJobState.queued) && _events.currentState != EventConnectionState.connected) {
       _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) => load());

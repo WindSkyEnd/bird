@@ -396,6 +396,7 @@ class CopyPreview {
     this.missingCount = 0,
     this.permissionErrorCount = 0,
     this.pendingReviewCount,
+    this.skippedFileCount,
   }) : plannedFileCount = actualFileCount;
 
   final String previewToken;
@@ -432,7 +433,9 @@ class CopyPreview {
   final int missingCount;
   final int permissionErrorCount;
 
-  /// 本次实际计划复制的文件里，人工 `keep_state=pending` 的数量（后端 P1）。
+  final int? skippedFileCount;
+
+  /// 本次计划写入项中需要识别复核的文件数。
   ///
   /// 后端按文件记录计数，RAW+JPEG 还没有聚合为一张照片，所以界面口径是
   /// 「个文件」。字段缺失时保持 null：未知不能当 0，也不能据此拦复制。
@@ -469,6 +472,7 @@ class CopyPreview {
       missingCount: missingCount,
       permissionErrorCount: permissionErrorCount,
       pendingReviewCount: pendingReviewCount,
+      skippedFileCount: skippedFileCount,
     );
   }
 
@@ -492,6 +496,7 @@ class CopyPreview {
       totalBytes: _requiredNonNegativeInt(json, 'total_bytes'),
       rawCount: _requiredNonNegativeInt(json, 'raw_count'),
       jpegCount: _requiredNonNegativeInt(json, 'jpeg_count'),
+      skippedFileCount: ProtocolValidation.optionalNonNegativeInt(json, 'skipped_files'),
       videoCount: _requiredNonNegativeInt(json, 'video_count'),
       companionCount: _requiredNonNegativeInt(json, 'companion_count'),
       estimatedDateDirectories: _requiredNonNegativeInt(json, 'estimated_date_directories'),

@@ -40,7 +40,7 @@ void main() {
     expect(() => fake.writeCommand(request), throwsStateError);
   });
 
-  test('Fake BLE queues all nine commands and allows late/disconnect events', () async {
+  test('Fake BLE queues commands and allows late/disconnect events', () async {
     final advertisement = BirdBoxAdvertisement(localName: 'BirdBox-82F41C9E', serviceUuids: {BleProtocolConstants.serviceUuid}, rssi: -50);
     final fake = FakeBirdBoxBleDataSource(deviceInfo: deviceInfo, networkStatus: networkStatus, advertisements: [advertisement]);
     addTearDown(fake.dispose);
@@ -53,7 +53,7 @@ void main() {
       final response = await fake.writeCommand(BleCommandRequest(type: command, requestId: 'request-${command.index}', clientId: 'client'));
       expect(response.requestId, command.wireValue);
     }
-    expect(fake.requests, hasLength(9));
+    expect(fake.requests, hasLength(BleCommandType.values.length));
 
     final lateEvents = <ProvisioningEvent>[];
     final subscription = fake.events.listen(lateEvents.add);

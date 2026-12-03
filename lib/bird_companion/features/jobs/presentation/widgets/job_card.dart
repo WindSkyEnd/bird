@@ -75,7 +75,7 @@ class JobCard extends StatelessWidget {
                 Text(job.errorMessage ?? '照片处理没有完成，请重试', style: const TextStyle(color: AppColors.danger)),
               ],
               if (busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
-              if (!busy && !stale && (pendingCancellation || job.canPause || job.canResume || job.canRestore || job.canRetry || job.canCancel || job.canDelete)) ...[
+              if (!busy && !stale && (pendingCancellation || job.canPause || job.canResume || job.canRestore || job.canRetry || job.canCancelInCurrentPhase || job.canDelete)) ...[
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -85,7 +85,7 @@ class JobCard extends StatelessWidget {
                     if (job.canResume) FilledButton(onPressed: () => onControl?.call('resume'), child: const Text('继续')),
                     if (job.canRetry) FilledButton(onPressed: () => onControl?.call('retry'), child: const Text('重试')),
                     if (job.canRestore) OutlinedButton(onPressed: () => onControl?.call('resume'), child: const Text('继续处理')),
-                    if (job.canCancel || pendingCancellation) TextButton(onPressed: () => onControl?.call('cancel'), child: Text(pendingCancellation ? '核对取消结果' : '取消')),
+                    if (job.canCancelInCurrentPhase || pendingCancellation) TextButton(onPressed: () => onControl?.call('cancel'), child: Text(pendingCancellation ? '核对取消结果' : '取消')),
                     if (job.canDelete) TextButton.icon(onPressed: onDelete, icon: const Icon(Icons.delete_outline, size: 18), label: const Text('删除')),
                   ],
                 ),
@@ -133,7 +133,7 @@ class _StatePill extends StatelessWidget {
     decoration: BoxDecoration(color: _accent(job).withValues(alpha: .14), borderRadius: BorderRadius.circular(12)),
     child: Text(
       pendingCancellation
-          ? '取消待确认'
+          ? (job.roundStopping ? '正在停止' : '取消待确认')
           : waitingImport
           ? '等待导入完成'
           : job.isFinishing

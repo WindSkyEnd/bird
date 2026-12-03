@@ -6,7 +6,7 @@ import 'package:aves/bird_companion/features/copy/domain/copy_repository.dart';
 
 /// 真实后端实现：任务闭环方法直接转发 `CopyApi`（容错模型），
 /// 设备/创建流程沿用 `CopyRepository`（发送端严格解析）。
-class CopyRepositoryImpl implements CopyRepository, CopyJobRepository {
+class CopyRepositoryImpl implements CopyRepository, CopyJobRepository, ActiveCopyJobQuery {
   CopyRepositoryImpl(this._api);
   final CopyApi _api;
 
@@ -71,6 +71,9 @@ class CopyRepositoryImpl implements CopyRepository, CopyJobRepository {
 
   @override
   Future<CopyJobPage> listJobs({String? cursor}) => _api.listJobs(cursor: cursor);
+
+  @override
+  Future<CopyJobPage> listActiveJobs({String? cursor}) => _api.listActiveJobs(cursor: cursor);
 
   @override
   Future<CopyJobDetail> getJob(String copyJobId) => _api.getJob(copyJobId);

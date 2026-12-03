@@ -23,7 +23,7 @@ void main() {
     expect(job.sourceProjectName, '河岸翠鸟');
   });
 
-  test('maps queued directly and uses v1 actions and remaining time', () {
+  test('maps queued directly and hides analysis cancel before AI starts', () {
     const job = BirdJobStatus(
       id: 'job-queued-1',
       type: BirdJobType.analysis,
@@ -38,7 +38,6 @@ void main() {
     expect(task.remainingMinutes, 3);
     expect(task.availableActions, {
       TaskAction.resume,
-      TaskAction.cancel,
       TaskAction.exportLog,
     });
   });

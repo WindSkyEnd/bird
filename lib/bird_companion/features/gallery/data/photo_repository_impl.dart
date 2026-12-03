@@ -271,6 +271,7 @@ class PhotoRepositoryImpl implements PhotoRepository, PhotoQueryExecutionReposit
       cacheScope: result.cacheScope,
       scannedCount: result.scannedCount,
       matchedCount: result.matchedCount,
+      projectVersion: result.projectVersion,
     );
     onReceived?.call(page);
     cancellationToken?.throwIfCancelled();

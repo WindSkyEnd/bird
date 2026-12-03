@@ -210,7 +210,7 @@ extension NetworkOperationStateWireValue on NetworkOperationState {
   }
 }
 
-enum BleCommandType { openPairing, authorizePairing, getNetworkStatus, startDirectAp, stopDirectAp, scanWifi, setStaConfig, startDppProvisioning, cancelNetworkOperation }
+enum BleCommandType { openPairing, authorizePairing, getNetworkStatus, startDirectAp, stopDirectAp, scanWifi, setStaConfig, startDppProvisioning, cancelNetworkOperation, listSavedStaConfigs, activateSavedStaConfig, getSavedStaOperation }
 
 enum ProvisioningAuthorizationType { pairingSession, bearerToken }
 
@@ -253,12 +253,15 @@ extension BleCommandTypeWireValue on BleCommandType {
     BleCommandType.stopDirectAp => 'stop_direct_ap',
     BleCommandType.scanWifi => 'scan_wifi',
     BleCommandType.setStaConfig => 'set_sta_config',
+    BleCommandType.listSavedStaConfigs => 'list_saved_sta_configs',
+    BleCommandType.activateSavedStaConfig => 'activate_saved_sta_config',
+    BleCommandType.getSavedStaOperation => 'get_saved_sta_operation',
     BleCommandType.startDppProvisioning => 'start_dpp_provisioning',
     BleCommandType.cancelNetworkOperation => 'cancel_network_operation',
   };
 }
 
-enum ProvisioningEventType { pairingOpened, pairingAuthorized, commandAccepted, networkStatus, wifiScanResults, directApReady, directApStopped, staConnected, dppBootstrapReady, networkProgress, networkRecovered, cancelled }
+enum ProvisioningEventType { pairingOpened, pairingAuthorized, commandAccepted, networkStatus, wifiScanResults, directApReady, directApStopped, staConnected, dppBootstrapReady, networkProgress, networkRecovered, cancelled, savedStaConfigs, savedStaOperation }
 
 extension ProvisioningEventTypeWireValue on ProvisioningEventType {
   String get wireValue => switch (this) {
@@ -266,6 +269,8 @@ extension ProvisioningEventTypeWireValue on ProvisioningEventType {
     ProvisioningEventType.pairingAuthorized => 'pairing_authorized',
     ProvisioningEventType.commandAccepted => 'command_accepted',
     ProvisioningEventType.networkStatus => 'network_status',
+    ProvisioningEventType.savedStaConfigs => 'saved_sta_configs',
+    ProvisioningEventType.savedStaOperation => 'saved_sta_operation',
     ProvisioningEventType.wifiScanResults => 'wifi_scan_results',
     ProvisioningEventType.directApReady => 'direct_ap_ready',
     ProvisioningEventType.directApStopped => 'direct_ap_stopped',
@@ -904,6 +909,8 @@ final class ProvisioningEvent {
       ProvisioningEventType.pairingAuthorized => PairingAuthorization.fromJson(payloadJson),
       ProvisioningEventType.commandAccepted => CommandAccepted.fromJson(payloadJson),
       ProvisioningEventType.networkStatus => ProvisioningNetworkStatus.fromJson(payloadJson),
+      ProvisioningEventType.savedStaConfigs => SavedStaPage.fromJson(payloadJson),
+      ProvisioningEventType.savedStaOperation => SavedStaOperation.fromJson(payloadJson),
       ProvisioningEventType.wifiScanResults => WifiScanBatch.fromJson(payloadJson),
       ProvisioningEventType.directApReady => DirectApReady.fromJson(payloadJson),
       ProvisioningEventType.directApStopped => DirectApStopped.fromJson(payloadJson),
@@ -916,6 +923,71 @@ final class ProvisioningEvent {
     final deviceId = _requiredString(json, 'device_id');
     if (!RegExp(r'^bbx-[0-9a-f]{32}$').hasMatch(deviceId)) throw const ProvisioningProtocolException('device_id', 'invalid format');
     return ProvisioningEvent(type: type, requestId: _requiredString(json, 'request_id'), deviceId: deviceId, payload: payload);
+  }
+}
+
+final class SavedStaProfile {
+  const SavedStaProfile({required this.id, required this.revision, required this.ssid, required this.reusable, required this.current, required this.lastGood, this.unavailableReason, this.lastSuccessAt, this.security});
+
+  final String id, revision, ssid;
+  final bool reusable, current, lastGood;
+  final String? security, unavailableReason;
+  final DateTime? lastSuccessAt;
+
+  factory SavedStaProfile.fromJson(Map<String, dynamic> json) => SavedStaProfile(
+    id: _requiredString(json, 'profile_id'),
+    revision: _requiredString(json, 'profile_revision'),
+    ssid: _requiredString(json, 'ssid'),
+    reusable: _requiredBool(json, 'reusable'),
+    current: _requiredBool(json, 'is_current'),
+    lastGood: _requiredBool(json, 'is_last_good'),
+    security: json['security'] as String?,
+    unavailableReason: json['unavailable_reason'] as String?,
+    lastSuccessAt: DateTime.tryParse(json['last_success_at']?.toString() ?? ''),
+  );
+}
+
+final class SavedStaPage {
+  const SavedStaPage(this.revision, this.profiles, this.nextCursor);
+  final String revision;
+  final List<SavedStaProfile> profiles;
+  final String? nextCursor;
+
+  factory SavedStaPage.fromJson(Map<String, dynamic> json) {
+    if (json['schema_version'] != 1 || json['profiles'] is! List) throw const ProvisioningProtocolException('saved_sta_configs', 'unsupported saved network list');
+    return SavedStaPage(
+      _requiredString(json, 'list_revision'),
+      (json['profiles'] as List).map((value) => SavedStaProfile.fromJson(Map<String, dynamic>.from(value as Map))).toList(growable: false),
+      json['next_cursor'] as String?,
+    );
+  }
+}
+
+enum SavedStaOutcome { succeeded, failed, cancelled, interrupted }
+
+final class SavedStaOperation {
+  const SavedStaOperation({required this.id, required this.requestId, required this.profileId, required this.outcome, required this.networkStatus, this.targetError, this.recoveryOutcome});
+
+  final String id, requestId, profileId;
+  final SavedStaOutcome? outcome;
+  final ProvisioningNetworkStatus networkStatus;
+  final ProvisioningException? targetError;
+  final String? recoveryOutcome;
+
+  factory SavedStaOperation.fromJson(Map<String, dynamic> json) {
+    if (json['schema_version'] != 1 || json['activation_method'] != 'saved_config') throw const ProvisioningProtocolException('saved_sta_operation', 'unsupported saved network operation');
+    final terminal = _requiredBool(json, 'terminal');
+    final outcome = SavedStaOutcome.values.where((value) => value.name == json['outcome']).firstOrNull;
+    if (terminal != (outcome != null) || (!terminal && json['outcome'] != null)) throw const ProvisioningProtocolException('outcome', 'inconsistent saved network operation result');
+    return SavedStaOperation(
+      id: _requiredString(json, 'operation_id'),
+      requestId: _requiredString(json, 'activation_request_id'),
+      profileId: _requiredString(json, 'profile_id'),
+      outcome: outcome,
+      networkStatus: ProvisioningNetworkStatus.fromJson(_requiredMap(json, 'network_status')),
+      targetError: json['target_error'] == null ? null : ProvisioningException.fromJson(_requiredMap(json, 'target_error')),
+      recoveryOutcome: json['recovery_outcome'] as String?,
+    );
   }
 }
 
@@ -974,7 +1046,7 @@ final class BleCommandRequest {
 
   bool get writesWifiCredentials => type == BleCommandType.setStaConfig;
   bool get isAsynchronous => switch (type) {
-    BleCommandType.startDirectAp || BleCommandType.stopDirectAp || BleCommandType.scanWifi || BleCommandType.setStaConfig || BleCommandType.startDppProvisioning || BleCommandType.cancelNetworkOperation => true,
+    BleCommandType.startDirectAp || BleCommandType.stopDirectAp || BleCommandType.scanWifi || BleCommandType.setStaConfig || BleCommandType.activateSavedStaConfig || BleCommandType.startDppProvisioning || BleCommandType.cancelNetworkOperation => true,
     _ => false,
   };
 

@@ -210,6 +210,7 @@ class CopyConfirmationArgs {
     this.selectionPhotoCount,
     this.selectionDiscardedCount,
     this.filter,
+    this.sourceDeviceId,
     this.enableSmartFollow = false,
   });
 
@@ -219,6 +220,7 @@ class CopyConfirmationArgs {
   final int? selectionPhotoCount;
   final int? selectionDiscardedCount;
   final Map<String, dynamic>? filter;
+  final String? sourceDeviceId;
 
   /// Only the task copy entry offers a whole-recognition-run mode. Album
   /// selections and filters keep their explicitly requested static scope.

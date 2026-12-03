@@ -251,10 +251,18 @@ abstract final class UserMessageMapper {
         ),
         // 返修 P1-10（2026-10-22 现场）：纯 RAW 选「仅复制 JPEG/HEIF」时板端
         // 用此码阻止空任务；此前落 422 兜底误导成连接问题。
-        'COPY_SCOPE_EMPTY' => _copyMessage(
-          '所选照片没有可复制的文件',
-          error,
-          '所选照片中没有符合当前 RAW/JPEG 策略的可复制文件，请改为复制 RAW 或重新选择照片。',
+        'COPY_STORAGE_UNAVAILABLE' => const UserMessage(
+          title: '存储状态暂时未知',
+          message: '无法读取盒子的存储设备。已选设备会保留，请重新检测后再预检。',
+          actionLabel: '重新检测',
+        ),
+        'COPY_SCOPE_EMPTY' => UserMessage(
+          title: '所选照片没有可复制的文件',
+          message: switch (error.details['reason']) {
+            'format_policy_excluded' => '当前 RAW/JPEG 策略排除了候选照片，请修改复制格式后重新预检。',
+            'scope_empty' => '当前范围没有候选照片，请调整筛选条件或重新选择照片。',
+            _ => '所选照片中没有符合当前 RAW/JPEG 策略的可复制文件，请改为复制 RAW 或重新选择照片。',
+          },
         ),
         'METADATA_EXPORT_UNAVAILABLE' => _copyMessage(
           '审阅信息导出暂不可用',
@@ -571,6 +579,15 @@ abstract final class UserMessageMapper {
           message: '请返回后选择其他连接方式。',
           actionLabel: '返回上一步',
         );
+      case ProvisioningErrorCode.savedStaListChanged:
+      case ProvisioningErrorCode.savedStaConfigNotFound:
+      case ProvisioningErrorCode.savedStaConfigChanged:
+        return const UserMessage(title: '已保存的 Wi-Fi 有变化', message: '请刷新盒子的保存配置并重新选择。');
+      case ProvisioningErrorCode.savedStaConfigUnusable:
+        return const UserMessage(title: '此 Wi-Fi 无法免密连接', message: '盒子无法复用这份配置，可重新输入密码或选另一份配置。');
+      case ProvisioningErrorCode.savedStaOperationNotFound:
+      case ProvisioningErrorCode.savedStaOperationInterrupted:
+        return const UserMessage(title: '免密连接结果待确认', message: '请核对盒子当前连接的网络，再选择下一步。');
       case ProvisioningErrorCode.wifiScanFailed:
         return const UserMessage(
           title: '未能搜索 Wi-Fi',

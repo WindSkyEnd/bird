@@ -226,6 +226,19 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
                 icon: const Icon(Icons.wifi_find_rounded),
               ),
               const SizedBox(height: AppSpacing.sm),
+              if (cubit.canUseSavedSta) ...[
+                BirdButton(
+                  label: cubit.hasPendingSavedSta ? '核对上次免密连接' : '选择盒子已保存的 Wi-Fi',
+                  onPressed: () {
+                    widget.onMethodStarted?.call();
+                    Navigator.of(sheetContext).pop();
+                    unawaited(_openSavedSta(cubit));
+                  },
+                  icon: const Icon(Icons.restore_rounded),
+                  variant: BirdButtonVariant.outlined,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               BirdButton(
                 label: '手动输入 Wi-Fi',
                 onPressed: capabilities.wifiManual
@@ -246,6 +259,19 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
     _openingOptions = false;
   }
 
+  Future<void> _openSavedSta(NetworkProvisioningCubit cubit) async {
+    if (cubit.hasPendingSavedSta) {
+      await cubit.resumeSavedSta();
+      return;
+    }
+    final device = cubit.state.trustedDeviceId;
+    final selected = await showDialog<SavedStaProfile>(
+      context: context,
+      builder: (_) => _SavedStaPicker(cubit.savedStaProfiles),
+    );
+    if (mounted && selected != null && cubit.state.trustedDeviceId == device) await cubit.activateSavedSta(selected);
+  }
+
   @override
   Widget build(BuildContext context) => BlocBuilder<NetworkProvisioningCubit, NetworkProvisioningState>(
     builder: (context, state) {
@@ -254,7 +280,9 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
           const {NetworkProvisioningPhase.enteringWifiManually, NetworkProvisioningPhase.scanningWifi, NetworkProvisioningPhase.choosingWifiNetwork}.contains(state.phase) ||
           (state.failureOrigin == NetworkProvisioningFailureOrigin.wifiScan && const {NetworkProvisioningPhase.failure, NetworkProvisioningPhase.cancelled}.contains(state.phase));
       final savedSta = state.observedSta ?? cubit.savedStaSnapshot;
-      final reuse = StaSavedReuseOption.of(capabilities: state.capabilities, saved: savedSta);
+      final reuse = cubit.canUseSavedSta
+          ? cubit.hasPendingSavedSta ? StaSavedReuseOption.pending : StaSavedReuseOption.catalog
+          : StaSavedReuseOption.of(capabilities: state.capabilities, saved: savedSta);
       final content = formPhase
           ? StaNetworkForm(
               key: ValueKey('wifi-form-${state.trustedDeviceId}'),
@@ -265,7 +293,8 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
               onRefreshPhoneWifi: state.capabilities?.wifiManual == true ? () => unawaited(_connectCurrentPhoneWifi(cubit)) : null,
               manualSupported: state.capabilities?.wifiManual == true,
               savedNetwork: savedSta,
-              savedReuse: savedSta == null ? null : reuse,
+              savedReuse: savedSta == null && !cubit.canUseSavedSta ? null : reuse,
+              onReuseSavedNetwork: cubit.canUseSavedSta ? () => unawaited(_openSavedSta(cubit)) : null,
               boxCurrentSsid: cubit.canContinueOnCurrentNetwork ? state.observedSta?.ssid : null,
               boxReadAt: state.boxNetworkReadAt,
               onContinueOnCurrentNetwork: cubit.canContinueOnCurrentNetwork ? () => unawaited(cubit.continueOnCurrentNetwork()) : null,
@@ -349,6 +378,8 @@ class _NetworkProvisioningPageState extends State<NetworkProvisioningPage> {
                 onBack: widget.onBack,
                 onRetry: _canRetryDpp(state) ? () => unawaited(cubit.startDppProvisioning()) : null,
                 onRetrySave: () => unawaited(cubit.retryCredentialSave()),
+                onSavedWifi: cubit.canUseSavedSta ? () => unawaited(_openSavedSta(cubit)) : null,
+                savedWifiPending: cubit.hasPendingSavedSta,
                 onRetryWithPassword: state.failureOrigin == NetworkProvisioningFailureOrigin.wifiJoin && cubit.canRetryLastWifiTarget ? cubit.retryLastWifiTarget : null,
                 onReauthorize: widget.onReauthorize,
                 onScanWifiQr: () => unawaited(_openWifiQrScanner(cubit)),
@@ -587,6 +618,67 @@ class _StoppedView extends StatelessWidget {
   );
 }
 
+class _SavedStaPicker extends StatefulWidget {
+  const _SavedStaPicker(this.load);
+  final Future<List<SavedStaProfile>> Function() load;
+
+  @override
+  State<_SavedStaPicker> createState() => _SavedStaPickerState();
+}
+
+class _SavedStaPickerState extends State<_SavedStaPicker> {
+  late Future<List<SavedStaProfile>> _profiles = widget.load();
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('盒子已保存的 Wi-Fi'),
+    content: SizedBox(
+      width: 360,
+      child: FutureBuilder<List<SavedStaProfile>>(
+        future: _profiles,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) return const Center(heightFactor: 2, child: CircularProgressIndicator());
+          if (snapshot.hasError) {
+            final message = UserMessageMapper.fromError(snapshot.error!);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ErrorNotice(title: message.title, message: message.message),
+                TextButton(onPressed: () => setState(() => _profiles = widget.load()), child: const Text('刷新配置')),
+              ],
+            );
+          }
+          final profiles = snapshot.data ?? const <SavedStaProfile>[];
+          if (profiles.isEmpty) return const Text('盒子暂无已保存的 Wi-Fi 配置。');
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, profile) in profiles.indexed)
+                  ListTile(
+                    enabled: profile.reusable,
+                    leading: const Icon(Icons.wifi),
+                    title: Text(profile.ssid),
+                    subtitle: Text([
+                      if (profiles.where((other) => other.ssid == profile.ssid).length > 1) '配置 ${index + 1}',
+                      if (profile.current) '当前连接',
+                      if (profile.lastGood) '上次可用',
+                      if (profile.security != null) profile.security!,
+                      if (profile.lastSuccessAt != null) MaterialLocalizations.of(context).formatShortDate(profile.lastSuccessAt!.toLocal()),
+                      if (!profile.reusable) profile.unavailableReason == 'unsupported_security' ? '安全类型不支持' : '保存的凭据不可用',
+                    ].join(' · ')),
+                    onTap: profile.reusable ? () => Navigator.of(context).pop(profile) : null,
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+    actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('返回'))],
+  );
+}
+
 class _FailureView extends StatelessWidget {
   const _FailureView({
     required this.error,
@@ -597,6 +689,8 @@ class _FailureView extends StatelessWidget {
     this.onRetry,
     this.onRetrySave,
     this.onRetryWithPassword,
+    this.onSavedWifi,
+    this.savedWifiPending = false,
     this.onReauthorize,
   });
   final Object? error;
@@ -610,6 +704,8 @@ class _FailureView extends StatelessWidget {
   /// Returns to the form with the confirmed target preserved, so a failed join
   /// only needs a new password instead of a full re-selection.
   final VoidCallback? onRetryWithPassword;
+  final VoidCallback? onSavedWifi;
+  final bool savedWifiPending;
   final VoidCallback? onReauthorize;
 
   /// Only a real authentication rejection blames the password; a missing, weak
@@ -656,6 +752,10 @@ class _FailureView extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
         ],
         ErrorNotice(title: message.title, message: message.message),
+        if (onSavedWifi != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          BirdButton(label: savedWifiPending ? '核对上次免密连接' : '选择盒子已保存的 Wi-Fi', onPressed: onSavedWifi),
+        ],
         if (onRetryWithPassword != null) ...[
           const SizedBox(height: AppSpacing.md),
           BirdButton(

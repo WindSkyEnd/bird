@@ -1,6 +1,10 @@
 import 'package:aves/bird_companion/features/copy/domain/copy_job_models.dart';
 import 'package:aves/bird_companion/features/copy/domain/copy_models.dart';
 
+abstract interface class ActiveCopyJobQuery {
+  Future<CopyJobPage> listActiveJobs({String? cursor});
+}
+
 /// RC3 复制任务闭环仓库接口（§13.5/§13.6）。
 ///
 /// 刻意独立于 `CopyRepository`：既有测试 fake（如

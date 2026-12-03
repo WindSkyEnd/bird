@@ -2,6 +2,15 @@ import 'package:aves/bird_companion/features/connection/domain/ble_scan_diagnost
 import 'package:aves/bird_companion/features/connection/domain/provisioning_models.dart';
 import 'package:dio/dio.dart';
 
+abstract interface class SavedStaRepository {
+  String? get pendingSavedStaRequestId;
+  Future<List<SavedStaProfile>> listSavedStaProfiles();
+  Future<CommandAccepted> activateSavedStaProfile(SavedStaProfile profile);
+  Future<SavedStaOperation> readSavedStaOperation(String activationRequestId);
+  Future<void> cancelSavedStaOperation(String operationId);
+  Future<void> clearSavedStaRequest(String activationRequestId);
+}
+
 abstract interface class DirectApHttpPreparation {
   Future<void> prepareDirectApHttp(ProvisioningCompletion completion, CancelToken cancelToken);
   Future<void> cancelDirectApHttp(String deviceId);

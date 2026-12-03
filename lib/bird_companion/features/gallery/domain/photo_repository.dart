@@ -63,6 +63,7 @@ class PhotoPage {
     this.scannedCount = 0,
     this.matchedCount,
     this.cachedCounts,
+    this.projectVersion,
   });
   final List<PhotoSummary> items;
   final bool hasMore;
@@ -74,6 +75,7 @@ class PhotoPage {
   final int scannedCount;
   final int? matchedCount;
   final PhotoCachedCounts? cachedCounts;
+  final int? projectVersion;
 }
 
 /// Counts of known cached photos, never authoritative whole-project totals.

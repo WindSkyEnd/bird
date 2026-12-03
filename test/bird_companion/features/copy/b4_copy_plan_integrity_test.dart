@@ -374,7 +374,7 @@ void main() {
         ),
       ),
     );
-    expect(find.textContaining('5 张逻辑照片 · 2 个将复制文件'), findsOneWidget);
+    expect(find.textContaining('5 个候选项 · 2 个文件将写入'), findsOneWidget);
     expect(find.textContaining('5 条明细（2 个将复制 · 3 个将跳过'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const Key('copy-preview-items-open')), 250, scrollable: find.byType(Scrollable).first);
     expect(find.text('查看预检明细（5 条）'), findsOneWidget);

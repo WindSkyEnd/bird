@@ -32,6 +32,7 @@ class CopyConfirmationPage extends StatefulWidget {
     this.selectionPhotoCount,
     this.selectionDiscardedCount,
     this.filter,
+    this.sourceDeviceId,
     this.enableSmartFollow = false,
   });
 
@@ -44,6 +45,7 @@ class CopyConfirmationPage extends StatefulWidget {
   final int? selectionPhotoCount;
   final int? selectionDiscardedCount;
   final Map<String, dynamic>? filter;
+  final String? sourceDeviceId;
   final bool enableSmartFollow;
 
   factory CopyConfirmationPage.fromArgs({required Object? args}) {
@@ -55,6 +57,7 @@ class CopyConfirmationPage extends StatefulWidget {
         selectionPhotoCount: args.selectionPhotoCount,
         selectionDiscardedCount: args.selectionDiscardedCount,
         filter: args.filter,
+        sourceDeviceId: args.sourceDeviceId,
         enableSmartFollow: args.enableSmartFollow,
       );
     }
@@ -77,7 +80,7 @@ class _CopyConfirmationPageState extends State<CopyConfirmationPage> {
     final dependencies = BirdCompanionScope.of(context);
     if (identical(_dependencies, dependencies)) return;
     _dependencies = dependencies;
-    _deviceId ??= dependencies.deviceSessionCubit.state.device?.id;
+    _deviceId ??= widget.sourceDeviceId ?? dependencies.deviceSessionCubit.state.device?.id;
     final preferences = dependencies.settingsStore.read();
     _statusFuture = preferences.lowBatteryReminder ? _readStatus(dependencies) : Future<DeviceStatus?>.value();
   }
@@ -148,6 +151,7 @@ class _CopyConfirmationPageState extends State<CopyConfirmationPage> {
     if (wire != null && wire.trim().isNotEmpty) {
       return CopyScope.fromWire(wire);
     }
+    if (widget.filter != null) return CopyScope.filteredAssets;
     final preferences = dependencies.settingsStore.read();
     return preferences.copyMode == 'batchAllAssets' ? CopyScope.batchAllAssets : CopyScope.recognizedAssets;
   }
@@ -877,7 +881,9 @@ class CopyFinalConfirmationStep extends StatelessWidget {
                   _SummaryRow(icon: Icons.photo_library_outlined, label: '复制范围', value: _scopeLabel(state)),
                   _SummaryRow(icon: Icons.sd_card_outlined, label: '源设备', value: preview.source.presentationName),
                   _SummaryRow(icon: Icons.save_alt_rounded, label: '目标设备', value: preview.target.presentationName),
-                  _SummaryRow(icon: Icons.photo_outlined, label: '照片数', value: '${_formatCount(preview.logicalPhotoCount)} 张逻辑照片 · ${_formatCount(preview.plannedFileCount)} 个将复制文件'),
+                  _SummaryRow(icon: Icons.photo_outlined, label: '候选与预计写入', value: '${_formatCount(preview.logicalPhotoCount)} 个候选项 · ${_formatCount(preview.plannedFileCount)} 个文件将写入'),
+                  if (preview.skippedFileCount != null)
+                    _SummaryRow(icon: Icons.skip_next_outlined, label: '预计同名跳过', value: '${_formatCount(preview.skippedFileCount!)} 个文件'),
                   if (!state.fullBackup)
                     _SummaryRow(icon: Icons.rate_review_outlined, label: '待确认', value: _pendingReviewLabel(preview.pendingReviewCount)),
                   _SummaryRow(icon: Icons.list_alt, label: '计划核对', value: state.planIntegrity?.verified == true ? state.planIntegrity!.summary : state.planIntegrity?.message ?? '正在核对预检…'),
@@ -885,7 +891,7 @@ class CopyFinalConfirmationStep extends StatelessWidget {
                   if (state.fullBackup) ...[
                     _SummaryRow(icon: Icons.videocam_outlined, label: '视频 / 伴随文件', value: '${_formatCount(preview.videoCount)} / ${_formatCount(preview.companionCount)}'),
                   ] else ...[
-                    _SummaryRow(icon: Icons.camera_outlined, label: 'RAW / JPEG', value: '${_formatCount(preview.rawCount)} / ${_formatCount(preview.jpegCount)}'),
+                    _SummaryRow(icon: Icons.camera_outlined, label: '计划写入 RAW / 渲染照片', value: '${_formatCount(preview.rawCount)} / ${_formatCount(preview.jpegCount)}'),
                     // §3.4 必显项：RAW+JPEG 策略（全量备份不生效，§6.2）。
                     _SummaryRow(icon: Icons.tune_rounded, label: 'RAW+JPEG 策略', value: state.pairPolicy.label),
                   ],

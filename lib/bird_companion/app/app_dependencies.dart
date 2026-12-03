@@ -134,6 +134,14 @@ class BirdCompanionDependencies {
     // R3：WebSocket 只当唤醒信号，仓储收到后重读会话（不拿 payload 数字改状态）。
     // 断线期间漏掉的通知由页面/前台的显式 refresh 补齐，不依赖这条订阅。
     smartFollowRepository.bindEvents(eventClient.events);
+    _projectFileEvents = eventClient.events.where((event) => event.type == 'project_updated').listen((event) {
+      final session = deviceSessionCubit.state;
+      final deviceId = session.device?.id;
+      final projectId = event.payload['project_id'];
+      final version = event.payload['version'];
+      if (!eventClient.isFromCurrentConnection(event) || !session.isConnected || deviceId == null || projectId is! String || projectId.isEmpty || version is! int || version < 0 || event.payload['resource'] != 'files') return;
+      dataChangeBus.publishChange(ProjectFilesChanged(deviceId: deviceId, projectId: projectId, version: version));
+    });
   }
 
   final ApiClient apiClient;
@@ -208,6 +216,7 @@ class BirdCompanionDependencies {
   late final bleDiagnosticSnapshotService = BleDiagnosticSnapshotService(bleScanDiagnosticStore, bleConnectionDiagnosticStore, bleDiagnosticFilePlatform, phoneSnapshot: phoneDiagnostics.snapshot, buildIdentity: appBuildIdentity.read);
   final ConnectionAttemptRecorder connectionAttempts;
   StreamSubscription<EventConnectionState>? _sessionTrace;
+  late final StreamSubscription<DeviceEvent> _projectFileEvents;
   StreamSubscription? _deviceTrace;
   StreamSubscription<void>? _networkTrace;
   String? _traceDeviceId;
@@ -263,6 +272,7 @@ class BirdCompanionDependencies {
           directApAuthorizationStore: directApAuthorizationStore ?? const EncryptedDirectApAuthorizationStore(),
           directApProfileStore: directApProfileStore ?? DirectApProfileStore(const EncryptedDirectApAuthorizationStore(namespace: 'direct-ap-profile:v1')),
           blePeerHintStore: blePeerHintStore ?? BlePeerHintStore(const EncryptedDirectApAuthorizationStore(namespace: 'ble-peer-hint:v1')),
+          savedStaIntents: cache,
           healthApi: HealthApi(apiClient),
           pairingApi: pairingApi,
           sessionCoordinator: sessionCoordinator,
@@ -665,6 +675,7 @@ class BirdCompanionDependencies {
   void dispose() {
     copyJobRecovery.dispose();
     activeCopyJobs.dispose();
+    unawaited(_projectFileEvents.cancel());
     unawaited(_sessionTrace?.cancel());
     unawaited(_deviceTrace?.cancel());
     unawaited(_networkTrace?.cancel());

@@ -14,6 +14,7 @@ import 'package:aves/bird_companion/core/session/secure_session_store.dart';
 import 'package:aves/bird_companion/core/session/session_coordinator.dart';
 import 'package:aves/bird_companion/core/session/session_credential.dart';
 import 'package:aves/bird_companion/core/network/api_exception.dart';
+import 'package:aves/bird_companion/core/storage/diagnostic_storage.dart';
 import 'package:aves/bird_companion/features/connection/data/ble/birdbox_ble_data_source.dart';
 import 'package:aves/bird_companion/features/connection/data/health_api.dart';
 import 'package:aves/bird_companion/features/connection/data/pairing_api.dart';
@@ -34,6 +35,7 @@ final class ProvisioningRepositoryImpl
         ProvisioningSessionRepository,
         ReusableBleSession,
         ProvisioningNetworkStatusVerifier,
+        SavedStaRepository,
         BleScanDiagnosticsRepository,
         BleProvisioningControl,
         DirectApHttpPreparation,
@@ -61,6 +63,7 @@ final class ProvisioningRepositoryImpl
     DirectApAuthorizationStore? directApAuthorizationStore,
     DirectApProfileStore? directApProfileStore,
     BlePeerHintStore? blePeerHintStore,
+    DiagnosticStorage? savedStaIntents,
     Duration controlRecoveryTimeout = const Duration(seconds: 30),
     Duration controlScanTimeout = const Duration(seconds: 10),
     Duration savedNetworkRefreshTimeout = const Duration(seconds: 10),
@@ -84,6 +87,7 @@ final class ProvisioningRepositoryImpl
     controlRecoveryTimeout,
     controlScanTimeout,
     savedNetworkRefreshTimeout,
+    savedStaIntents,
     diagnostic,
   );
 
@@ -106,6 +110,7 @@ final class ProvisioningRepositoryImpl
     this._controlRecoveryTimeout,
     this._controlScanTimeout,
     this._savedNetworkRefreshTimeout,
+    this._savedStaIntents,
     this._diagnostic,
   ) {
     _bleEventSubscription = _ble.events.asyncMap(_processBleEvent).where((event) => event != null).cast<ProvisioningEvent>().listen(_events.add, onError: _processBleError);
@@ -155,6 +160,8 @@ final class ProvisioningRepositoryImpl
   final Future<void> Function(String deviceId, Uri baseUri, ProvisioningNetworkMode mode, {CancelToken? cancelToken})? _rememberDynamicAddress;
   final RequestIdFactory _requestIds;
   final DateTime Function() _clock;
+  final DiagnosticStorage? _savedStaIntents;
+  final _pendingSavedSta = <String, String>{};
   final DirectApAuthorizationStore _directApAuthorizationStore;
   final Map<String, SessionCredential> _directApUnsavedCredentials = {};
   _DirectApNetworkConfiguration? _readyAp;
@@ -355,7 +362,8 @@ final class ProvisioningRepositoryImpl
     final status = await getNetworkStatus();
     token.throwIfCancellationRequested();
     if (status.busy) throw const ProvisioningException(code: ProvisioningErrorCode.networkOperationBusy, retryable: true);
-    if (status.activeMode == ProvisioningNetworkMode.infrastructureSta && status.baseUri != null) {
+    if (status.activeMode == ProvisioningNetworkMode.infrastructureSta) {
+      if (status.baseUri == null) throw const ProvisioningException(code: ProvisioningErrorCode.healthCheckFailed, retryable: true);
       await directApConnection.release(reason: 'sta_confirmed', deviceId: deviceId);
       await _apProfiles.setEnabled(deviceId, false);
       await _rememberDynamicAddress?.call(deviceId, status.baseUri!, ProvisioningNetworkMode.infrastructureSta, cancelToken: token);
@@ -1048,7 +1056,13 @@ final class ProvisioningRepositoryImpl
 
   @override
   Future<ProvisioningNetworkStatus> getNetworkStatus() async {
-    final event = await _send(BleCommandType.getNetworkStatus);
+    ProvisioningAuthorization? authorization;
+    try {
+      authorization = await _authorization();
+    } on ProvisioningException catch (error) {
+      if (error.code != ProvisioningErrorCode.authorizationRequired) rethrow;
+    }
+    final event = await _send(BleCommandType.getNetworkStatus, payload: {if (authorization != null) 'authorization': authorization.toProtocolJson()});
     if (event.type != ProvisioningEventType.networkStatus || event.payload is! ProvisioningNetworkStatus) {
       throw const ProvisioningProtocolException(
         'type',
@@ -1139,6 +1153,130 @@ final class ProvisioningRepositoryImpl
     final requestId = _requestIds.create();
     _activeScanRequestId = requestId;
     return _startOperation(BleCommandType.scanWifi, requestId: requestId);
+  }
+
+  String? get _savedStaIntentKey {
+    final device = _deviceInfo?.deviceId;
+    final client = _clientId;
+    return device == null || client == null ? null : 'saved-sta-request:v1:$device:$client';
+  }
+
+  @override
+  String? get pendingSavedStaRequestId {
+    final key = _savedStaIntentKey;
+    return key == null ? null : _pendingSavedSta[key] ?? _savedStaIntents?.read<String>(key);
+  }
+
+  void _requireSavedStaCapability() {
+    if (!_requireDeviceInfo().capabilities.staSavedConfigReuse) {
+      throw const ProvisioningException(code: ProvisioningErrorCode.capabilityUnsupported, retryable: false);
+    }
+  }
+
+  Future<ProvisioningEvent> _savedStaCommand(BleCommandType command, Map<String, dynamic> payload) async {
+    _requireSavedStaCapability();
+    final owner = _sessionOwner;
+    final authorization = await _authorization();
+    _checkOwner(owner);
+    return _send(command, payload: {'authorization': authorization.toProtocolJson(), ...payload});
+  }
+
+  @override
+  Future<List<SavedStaProfile>> listSavedStaProfiles() async {
+    final owner = _sessionOwner;
+    final profiles = <SavedStaProfile>[];
+    final profileIds = <String>{};
+    final cursors = <String>{};
+    String? revision, cursor;
+    do {
+      _checkOwner(owner);
+      final event = await _savedStaCommand(BleCommandType.listSavedStaConfigs, {'cursor': cursor, 'limit': 16});
+      final page = event.payload;
+      if (page is! SavedStaPage) throw const ProvisioningProtocolException('type', 'expected saved_sta_configs');
+      if (revision != null && revision != page.revision) throw const ProvisioningException(code: ProvisioningErrorCode.savedStaListChanged, retryable: true);
+      revision = page.revision;
+      for (final profile in page.profiles) {
+        if (!profileIds.add(profile.id)) throw const ProvisioningProtocolException('profile_id', 'duplicate saved network');
+        profiles.add(profile);
+      }
+      cursor = page.nextCursor;
+      if (cursor != null && !cursors.add(cursor)) throw const ProvisioningProtocolException('next_cursor', 'repeated saved network cursor');
+    } while (cursor != null);
+    return List.unmodifiable(profiles);
+  }
+
+  @override
+  Future<CommandAccepted> activateSavedStaProfile(SavedStaProfile profile) async {
+    _requireSavedStaCapability();
+    final owner = _sessionOwner;
+    await _authorization();
+    _checkOwner(owner);
+    if (!profile.reusable) throw const ProvisioningException(code: ProvisioningErrorCode.savedStaConfigUnusable, retryable: false);
+    final key = _savedStaIntentKey!;
+    if (pendingSavedStaRequestId != null) throw const ProvisioningException(code: ProvisioningErrorCode.networkOperationBusy, retryable: true);
+    final requestId = _requestIds.create();
+    _pendingSavedSta[key] = requestId;
+    try {
+      await _savedStaIntents?.write(key, requestId);
+    } catch (_) {
+      _pendingSavedSta.remove(key);
+      rethrow;
+    }
+    _checkOwner(owner);
+    try {
+      final accepted = await _startOperation(BleCommandType.activateSavedStaConfig, requestId: requestId, payload: {
+        'profile_id': profile.id,
+        'expected_profile_revision': profile.revision,
+      });
+      if (accepted.desiredMode != ProvisioningNetworkMode.infrastructureSta) {
+        throw const ProvisioningProtocolException('desired_mode', 'expected infrastructure_sta');
+      }
+      return accepted;
+    } on ProvisioningException catch (error) {
+      if (const {
+        ProvisioningErrorCode.savedStaConfigChanged,
+        ProvisioningErrorCode.savedStaConfigNotFound,
+        ProvisioningErrorCode.savedStaConfigUnusable,
+        ProvisioningErrorCode.capabilityUnsupported,
+        ProvisioningErrorCode.authorizationRequired,
+        ProvisioningErrorCode.authorizationFailed,
+        ProvisioningErrorCode.networkOperationBusy,
+        ProvisioningErrorCode.invalidRequest,
+      }.contains(error.code)) {
+        _checkOwner(owner);
+        await clearSavedStaRequest(requestId);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<SavedStaOperation> readSavedStaOperation(String activationRequestId) async {
+    final event = await _savedStaCommand(BleCommandType.getSavedStaOperation, {'activation_request_id': activationRequestId});
+    final result = event.payload;
+    if (result is! SavedStaOperation || result.requestId != activationRequestId) throw const ProvisioningProtocolException('activation_request_id', 'saved network operation identity mismatch');
+    _lastNetworkSnapshot = result.networkStatus;
+    return result;
+  }
+
+  @override
+  Future<void> cancelSavedStaOperation(String operationId) async {
+    final event = await _savedStaCommand(BleCommandType.cancelNetworkOperation, {'operation_id': operationId});
+    final result = event.payload;
+    final returnedId = switch (result) {
+      CommandAccepted value => value.operationId,
+      SavedStaOperation value => value.id,
+      _ => null,
+    };
+    if (returnedId != operationId) throw const ProvisioningProtocolException('operation_id', 'saved network cancellation identity mismatch');
+  }
+
+  @override
+  Future<void> clearSavedStaRequest(String activationRequestId) async {
+    final key = _savedStaIntentKey;
+    if (key == null || pendingSavedStaRequestId != activationRequestId) return;
+    await _savedStaIntents?.remove(key);
+    _pendingSavedSta.remove(key);
   }
 
   @override
@@ -1325,7 +1463,7 @@ final class ProvisioningRepositoryImpl
 
     // Only explicit, request-correlated status reads may restore ownership.
     // Unsolicited snapshots must not revive a superseded operation.
-    if (event.type == ProvisioningEventType.networkStatus) return null;
+    if (event.type == ProvisioningEventType.networkStatus || event.type == ProvisioningEventType.savedStaConfigs || event.type == ProvisioningEventType.savedStaOperation) return null;
 
     final operationId = event.operationId;
     if (operationId != null && event.type != ProvisioningEventType.networkStatus && !_operations.containsKey(operationId)) {

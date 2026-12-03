@@ -93,6 +93,7 @@ class BirdJobStatus extends Equatable {
     this.smartFollowSessionId,
     this.pendingReviewCount,
     this.pendingCancellation = false,
+    this.roundStopping = false,
   });
 
   final String id;
@@ -128,6 +129,7 @@ class BirdJobStatus extends Equatable {
   /// 盒子已接受取消、但结果尚未确认（P5）。当前通用 jobs 同步取消，正常
   /// 不会出现 true；App 另有本机「取消结果待确认」状态，两者取并集展示。
   final bool pendingCancellation;
+  final bool roundStopping;
 
   bool get isPhotoPreparation => type == BirdJobType.sync;
   bool get isTerminal => state == BirdJobState.completed || state == BirdJobState.failed || state == BirdJobState.cancelled;
@@ -139,6 +141,7 @@ class BirdJobStatus extends Equatable {
   bool get canResume => state != BirdJobState.cancelled && allowsControl('resume');
   bool get canRetry => allowsControl('retry_failed');
   bool get canCancel => allowsControl('cancel');
+  bool get canCancelInCurrentPhase => canCancel && type != BirdJobType.import && (type != BirdJobType.analysis || ((workflowStage == null || workflowStage == 'analyzing') && (state == BirdJobState.running || state == BirdJobState.paused)));
   bool get canSkipFailed => allowsControl('skip_failed');
   bool get canDelete => availableActions.contains('delete');
   bool get canRestore => state == BirdJobState.cancelled && allowsControl('resume');
@@ -214,6 +217,7 @@ class BirdJobStatus extends Equatable {
           ? null
           : ProtocolValidation.nonNegativeInt(json, 'pending_review_count'),
       pendingCancellation: json['pending_cancellation'] == true,
+      roundStopping: json['round_stopping'] == true,
     );
   }
 
@@ -243,12 +247,14 @@ class BirdJobStatus extends Equatable {
     if (smartFollowSessionId != null) 'smart_follow_session_id': smartFollowSessionId,
     if (pendingReviewCount != null) 'pending_review_count': pendingReviewCount,
     'pending_cancellation': pendingCancellation,
+    if (roundStopping) 'round_stopping': true,
   };
 
   @override
   List<Object?> get props => [
     pendingReviewCount,
     pendingCancellation,
+    roundStopping,
     smartFollowSessionId,
     id,
     type,

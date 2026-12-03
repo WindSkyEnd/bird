@@ -37,7 +37,7 @@ class JobCenterCubit extends Cubit<JobCenterState> {
   }
   final JobRepository _repository;
   final ImportAnalysisService? importAnalysis;
-  bool cancellationPending(String id) => importAnalysis?.cancelPending(id) == true;
+  bool cancellationPending(String id) => state.jobs.any((job) => job.id == id && job.pendingCancellation) || importAnalysis?.cancelPending(id) == true;
   final AppDataChangeBus? _dataChanges;
   StreamSubscription<int>? _refreshSubscription;
   StreamSubscription<DeviceEvent>? _eventSubscription;
@@ -51,6 +51,10 @@ class JobCenterCubit extends Cubit<JobCenterState> {
       final data = raw is Map ? Map<String, dynamic>.from(raw) : payload;
       final updated = BirdJobStatus.fromJson(data);
       if (updated.id.isEmpty) return;
+      if (updated.type == BirdJobType.analysis && updated.state == BirdJobState.cancelled) {
+        unawaited(load());
+        return;
+      }
       final jobs = [...state.jobs];
       final index = jobs.indexWhere((job) => job.id == updated.id);
       if (index < 0) {
@@ -139,7 +143,11 @@ class JobCenterCubit extends Cubit<JobCenterState> {
       return;
     }
     final wireAction = action == 'retry' ? 'retry_failed' : action;
-    if (!jobControlActions.contains(wireAction) || (!current.allowsControl(wireAction) && !(wireAction == 'cancel' && cancellationPending(jobId)))) {
+    if (wireAction == 'cancel' && current.pendingCancellation && current.isTerminal) {
+      await load();
+      return;
+    }
+    if (!jobControlActions.contains(wireAction) || ((wireAction == 'cancel' ? !current.canCancelInCurrentPhase : !current.allowsControl(wireAction)) && !(wireAction == 'cancel' && cancellationPending(jobId)))) {
       emit(
         state.copyWith(
           error: StateError('$wireAction is unavailable for $jobId'),

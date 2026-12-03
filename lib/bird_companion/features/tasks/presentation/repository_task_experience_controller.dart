@@ -32,6 +32,7 @@ import 'package:aves/bird_companion/features/storage/domain/storage_repository.d
 import 'package:aves/bird_companion/features/tasks/domain/task_experience.dart';
 import 'package:aves/bird_companion/features/tasks/domain/task_home_capability_resolver.dart';
 import 'package:aves/bird_companion/features/tasks/presentation/adapters/job_status_view_adapter.dart';
+import 'package:flutter/widgets.dart';
 import 'package:aves/bird_companion/features/tasks/presentation/production_task_experience_data_source.dart';
 import 'package:aves/bird_companion/features/tasks/presentation/task_experience_controller.dart';
 import 'package:flutter/foundation.dart';
@@ -587,6 +588,10 @@ class RepositoryTaskExperienceController extends TaskExperienceController {
       await _jobRepository.exportLogs(scope: 'jobs', jobId: taskId);
       return;
     }
+    if (wireAction == 'cancel' && current.pendingCancellation && current.isTerminal) {
+      await refreshJobDetail(taskId);
+      return;
+    }
     if (!jobControlActions.contains(wireAction) || (!current.allowsControl(wireAction) && !(wireAction == 'cancel' && importAnalysis?.cancelPending(current.id) == true))) {
       throw StateError('$wireAction is unavailable for $taskId');
     }
@@ -703,6 +708,10 @@ class RepositoryTaskExperienceController extends TaskExperienceController {
       final payload = raw is Map ? Map<String, dynamic>.from(raw) : event.payload;
       final job = BirdJobStatus.fromJson(payload);
       _guardProductionId(job.id, 'job_id');
+      if (job.type == BirdJobType.analysis && job.state == BirdJobState.cancelled) {
+        unawaited(refreshJobDetail(job.id).then<void>((_) {}, onError: (Object _) {}));
+        return;
+      }
       final previousState = _jobs[job.id]?.state;
       if (!_mergeJob(job)) return;
       if (job.state == BirdJobState.completed && previousState != BirdJobState.completed) {
@@ -968,6 +977,18 @@ class RepositoryTaskExperienceController extends TaskExperienceController {
   void _configurePolling() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    final recent = DateTime.now().subtract(const Duration(seconds: 90));
+    final pending = _jobs.values.where((job) => job.pendingCancellation && (job.finishedAt ?? job.updatedAt)?.isAfter(recent) == true).firstOrNull;
+    if (_deviceSessionCubit.state.isConnected && pending != null) {
+      _pollTimer = Timer(const Duration(seconds: 3), () {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+        unawaited(refreshJobDetail(pending.id).then<void>((_) {}, onError: (Object _) {
+          if (!_disposed) _configurePolling();
+        }));
+      });
+      return;
+    }
     final needsPolling =
         _deviceSessionCubit.state.isConnected &&
         _eventClient.currentState != EventConnectionState.connected &&

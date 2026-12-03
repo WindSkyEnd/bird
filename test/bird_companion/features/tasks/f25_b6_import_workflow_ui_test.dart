@@ -164,6 +164,7 @@ void main() {
 
   testWidgets('cancel confirmation stays open while progress advances and delivers one cancel on the latest version', (tester) async {
     final deps = _Dependencies()..existing();
+    deps.jobRepository.backend.current['project-1'] = fixture.result('project-1', state: BirdJobState.running, dispatch: 'dispatched');
     addTearDown(deps.close);
     await mount(tester, deps);
     final home = controller(tester);
@@ -231,6 +232,7 @@ void main() {
 
   test('secondary job center uses same durable cancellation service and reconciles unknown ACK', () async {
     final deps = _Dependencies()..existing();
+    deps.jobRepository.backend.current['project-1'] = fixture.result('project-1', state: BirdJobState.running, dispatch: 'dispatched');
     addTearDown(deps.close);
     final cubit = JobCenterCubit(deps.jobRepository, null, null, null, deps.importAnalysisService);
     addTearDown(cubit.close);

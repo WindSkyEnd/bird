@@ -21,6 +21,18 @@ class AppDataChange {
   bool affects(AppDataResource resource) => resources.contains(resource);
 }
 
+class ProjectFilesChanged extends AppDataChange {
+  const ProjectFilesChanged({
+    required this.deviceId,
+    required this.projectId,
+    required this.version,
+  }) : super(const {AppDataResource.photos, AppDataResource.batches}, reason: 'project_updated');
+
+  final String deviceId;
+  final String projectId;
+  final int version;
+}
+
 /// App-internal review delta. It supplements the frozen box API response and
 /// lets retained album screens update counters before the authoritative reload.
 class ReviewDecisionChanged extends AppDataChange {

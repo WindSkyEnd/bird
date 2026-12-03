@@ -19,17 +19,20 @@ class DeviceEvent {
     required this.payload,
     required this.timestamp,
     this.eventId,
+    this.connectionGeneration,
   });
   final String type;
   final Map<String, dynamic> payload;
   final DateTime timestamp;
   final String? eventId;
+  final int? connectionGeneration;
 
-  factory DeviceEvent.fromJson(Map<String, dynamic> json) => DeviceEvent(
+  factory DeviceEvent.fromJson(Map<String, dynamic> json, {int? connectionGeneration}) => DeviceEvent(
     type: json['event_type']?.toString() ?? 'unknown',
     payload: json['payload'] is Map ? Map<String, dynamic>.from(json['payload'] as Map) : json,
     timestamp: DateTime.tryParse(json['timestamp']?.toString() ?? '') ?? DateTime.now(),
     eventId: json['event_id']?.toString(),
+    connectionGeneration: connectionGeneration,
   );
 }
 
@@ -85,6 +88,7 @@ class EventClient {
   Stream<EventConnectionState> get connectionStates => _connectionStates.stream;
   Stream<int> get authenticationFailures => _authenticationFailures.stream;
   EventConnectionState get currentState => _currentState;
+  bool isFromCurrentConnection(DeviceEvent event) => event.connectionGeneration == _connectionGeneration;
 
   void _emitState(EventConnectionState value) {
     if (_currentState == value) return;
@@ -219,7 +223,7 @@ class EventClient {
   void _onMessage(dynamic message) {
     try {
       final decoded = jsonDecode(message.toString());
-      if (decoded is Map) _events.add(DeviceEvent.fromJson(Map<String, dynamic>.from(decoded)));
+      if (decoded is Map) _events.add(DeviceEvent.fromJson(Map<String, dynamic>.from(decoded), connectionGeneration: _connectionGeneration));
     } catch (_) {
       // 忽略非 JSON 心跳/未知事件；最终协议可在 DTO 层适配。
     }
